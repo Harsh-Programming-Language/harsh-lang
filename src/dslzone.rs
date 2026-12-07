@@ -86,7 +86,7 @@ pub fn zones(src: &str) -> Vec<Zone> {
             && toks[i + 1].kind == Tk::Punct
             && toks[i + 1].text == "!"
             && toks[i].span.hi == toks[i + 1].span.lo;
-        let open = (i + 2..toks.len()).find(|&k| !toks[k].is_comment());
+        let open = ((i + 2)..toks.len()).find(|&k| !toks[k].is_comment());
         let Some(o) = open.filter(|&o| bang && toks[o].kind == Tk::Open('{')) else {
             i += 1;
             continue;
@@ -220,7 +220,7 @@ pub fn restore(
         let run = generated[after..].bytes().take_while(|b| *b == b' ').count();
         let cut = pad.min(run);
         if cut > 0 {
-            generated.replace_range(after..after + cut, "");
+            generated.replace_range(after..(after + cut), "");
             shift(map, after + cut, -(cut as i64));
         }
         // The lines the body occupied were blanked, and came out as empty
@@ -231,7 +231,7 @@ pub fn restore(
             let mut end = nl;
             for _ in 0..spans {
                 match generated[end..].find('\n') {
-                    Some(k) if generated[end..end + k].trim().is_empty() => end += k + 1,
+                    Some(k) if generated[end..(end + k)].trim().is_empty() => end += k + 1,
                     _ => break,
                 }
             }
@@ -322,25 +322,25 @@ fn fill_holes(src: &str, lo: usize, hi: usize, hole: &dyn Fn(&str) -> Result<Str
                 j += 1;
             }
             let Some(e) = end else {
-                let line = src[..lo + i].matches('\n').count() + 1;
+                let line = src[..(lo + i)].matches('\n').count() + 1;
                 return Err(format!("line {line}: `@:` opens a hole that is never closed; a hole always ends in `:@` -- to write `@:` itself in the macro's text, write `@@:`"));
             };
             // The hole's baseline: the indentation of the line it opens on.
-            let line_start = src[..lo + i].rfind('\n').map_or(0, |k| k + 1);
+            let line_start = src[..(lo + i)].rfind('\n').map_or(0, |k| k + 1);
             let base = src[line_start..].len() - src[line_start..].trim_start().len();
             // Where the code really starts on the `@:` line, after its spaces.
-            let after = &src[lo + i + 2..];
+            let after = &src[(lo + i + 2)..];
             let lead = after.len() - after.trim_start_matches([' ', '\t']).len();
             let first_col = lo + i + 2 + lead - line_start;
-            let code = dedent(&text[i + 2..e], base, first_col);
+            let code = dedent(&text[(i + 2)..e], base, first_col);
             let rust = hole(&code).map_err(|m| {
-                let line = src[..lo + i].matches('\n').count() + 1;
+                let line = src[..(lo + i)].matches('\n').count() + 1;
                 format!("in the hole opened on line {line}: {m}")
             })?;
             // Statements as a value are a block -- unless the hole already
             // sits directly inside braces, `{@: …; x :@}`, which make it one.
             let before = text[..i].trim_end();
-            let after = text[e + 2..].trim_start();
+            let after = text[(e + 2)..].trim_start();
             let enclosed = before.ends_with('{') && after.starts_with('}');
             let rust = if has_statements(&rust) && !enclosed { format!("{{ {rust} }}") } else { rust };
             // A hole over several lines keeps its place: its following lines
@@ -351,8 +351,8 @@ fn fill_holes(src: &str, lo: usize, hi: usize, hole: &dyn Fn(&str) -> Result<Str
             if !out.is_empty() {
                 pieces.push(Piece { text: std::mem::take(&mut out), src_lo: seg_lo, src_hi: lo + i });
             }
-            let code_lo = lo + i + 2 + text[i + 2..e].len() - text[i + 2..e].trim_start().len();
-            let code_hi = lo + e - (text[i + 2..e].len() - text[i + 2..e].trim_end().len());
+            let code_lo = lo + i + 2 + text[(i + 2)..e].len() - text[(i + 2)..e].trim_start().len();
+            let code_hi = lo + e - (text[(i + 2)..e].len() - text[(i + 2)..e].trim_end().len());
             pieces.push(Piece { text: rust, src_lo: code_lo, src_hi: code_hi.max(code_lo) });
             seg_lo = lo + e + 2;
             i = e + 2;
@@ -465,7 +465,7 @@ fn skip_harsh_literal(b: &[u8], j: usize) -> Option<usize> {
             Some(b.len())
         }
         b'r' if b.get(j + 1).map_or(false, |c| *c == b'"' || *c == b'#') && (j == 0 || !(b[j - 1].is_ascii_alphanumeric() || b[j - 1] == b'_')) => {
-            let hashes = b[j + 1..].iter().take_while(|c| **c == b'#').count();
+            let hashes = b[(j + 1)..].iter().take_while(|c| **c == b'#').count();
             if b.get(j + 1 + hashes) != Some(&b'"') {
                 return None;
             }
@@ -476,7 +476,7 @@ fn skip_harsh_literal(b: &[u8], j: usize) -> Option<usize> {
         }
         b'\'' => {
             if b.get(j + 1) == Some(&b'\\') {
-                let end = b[j + 2..].iter().position(|c| *c == b'\'')?;
+                let end = b[(j + 2)..].iter().position(|c| *c == b'\'')?;
                 Some(j + 3 + end)
             } else if b.get(j + 2) == Some(&b'\'') {
                 Some(j + 3)
@@ -531,7 +531,7 @@ pub fn transpile_hole(code: &str, whole: &dyn Fn(&str) -> Result<String, String>
     let rust = whole(&src)?;
     let open = rust.find('{').ok_or("a hole produced no code")?;
     let close = rust.rfind('}').ok_or("a hole produced no code")?;
-    let body = rust[open + 1..close].trim();
+    let body = rust[(open + 1)..close].trim();
     let lines: Vec<&str> = body.lines().collect();
     let min = lines.iter().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start().len()).min().unwrap_or(0);
     let body: String = lines.iter().map(|l| if l.len() >= min { &l[min..] } else { l.trim() }).collect::<Vec<_>>().join("\n");
@@ -596,8 +596,8 @@ mod tests {
         let src = "fn f$:\n    view! {\n        <p>{@: x :@}</p>\n        <q>{@: view! { <b/> } :@}</q>\n    }\n    let n = 1\n";
         let z = zones(src);
         assert_eq!(z.len(), 1);
-        assert_eq!(&src[z[0].open..z[0].open + 1], "{");
-        assert_eq!(&src[z[0].close..z[0].close + 1], "}");
+        assert_eq!(&src[z[0].open..(z[0].open + 1)], "{");
+        assert_eq!(&src[z[0].close..(z[0].close + 1)], "}");
         let b = blank_out(src, &z);
         assert_eq!(b.lines().count(), src.lines().count());
         assert!(b.contains("view! {/*Z0*/}"));

@@ -41,7 +41,7 @@ fn twice n: i32 -> i32:            // an item persists for the rest of the sessi
 ```rust harsh
 macro_rules~ pair                  // a Harsh macro unfolds in the cell
     (($a:expr) ($b:expr)) => do:
-        ($a, $b)
+        ( $a, $b )
 
 pair~ 1 2
 ```

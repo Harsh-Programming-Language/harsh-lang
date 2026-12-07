@@ -95,16 +95,16 @@ fn describe (n: i32) -> String:
         other => format! "{other}, which is a lot"
 
 fn main$:
-    for n in [0, 2, 5, -1, 40]:
+    for n in [ 0, 2, 5, -1, 40 ]:
         println! "{}" (describe n)
 
     // Destructuring in a match arm.
-    let point = (3, 0)
+    let point = ( 3, 0 )
     let where_ =
         match point\
-            (0, 0) => "the origin"
-            (_, 0) => "the x axis"
-            (0, _) => "the y axis"
+            ( 0, 0 ) => "the origin"
+            ( _, 0 ) => "the x axis"
+            ( 0, _ ) => "the y axis"
             _ => "somewhere else"
     println! "{where_}"
 ```

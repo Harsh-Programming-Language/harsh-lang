@@ -187,7 +187,7 @@ fn err<T>(span: Span, msg: impl Into<String>) -> Result<T, Error> {
 /// (the user, 2026-09-25). Anything else is parsed whole.
 pub fn parse_arm_matcher(toks: &[Token]) -> Result<Vec<Elem>, Error> {
     if toks.first().map_or(false, |t| t.kind == Tk::Open('(')) && matching_close(toks, 0) == Some(toks.len() - 1) {
-        return parse_matcher(&toks[1..toks.len() - 1]);
+        return parse_matcher(&toks[1..(toks.len() - 1)]);
     }
     parse_matcher(toks)
 }
@@ -660,7 +660,7 @@ fn match_elems_impl(
                     Some(c) => c,
                     None => return err(got.span, format!("`{c}` is never closed in this call")),
                 };
-                let inner = &call[*i + 1..close];
+                let inner = &call[(*i + 1)..close];
                 let mut j = 0;
                 match_elems_impl(body, inner, &mut j, b, true, &[])?;
                 if j != inner.len() {
@@ -682,14 +682,14 @@ fn match_elems_impl(
                 // nothing lets what follows it count too. So in
                 // `$it:expr $(if $c:expr)*` the fragment stops at `if` --
                 // before this it took one atom and `0..4` was cut to `0`.
-                let stops = first_lits(&elems[n + 1..], follow);
+                let stops = first_lits(&elems[(n + 1)..], follow);
                 let spans = !stops.is_empty() || (elems.get(n + 1).is_none() && whole);
                 let taken = take_fragment_until(*kind, call, *i, spans, &stops)?;
                 b.insert(name.clone(), Binding::One(call[*i..taken].to_vec()));
                 *i = taken;
             }
             Elem::Repeat { body, sep, rep, span } => {
-                let rest = &elems[n + 1..];
+                let rest = &elems[(n + 1)..];
                 let after = first_lits(rest, follow);
                 match_repeat(body, sep.as_ref(), *rep, rest, &after, call, i, b, *span, whole)?;
             }
@@ -1176,7 +1176,7 @@ fn spanning_repetition(
     if sig.len() != 2 || sig[0].text != "$" || sig[1].kind != Tk::Open('(') {
         return Ok(None);
     }
-    for k in at + 1..lines.len() {
+    for k in (at + 1)..lines.len() {
         let close: Vec<&Token> = lines[k].toks.iter().filter(|t| !t.is_comment()).collect();
         if close.first().map_or(false, |t| t.kind == Tk::Close(')')) {
             let tail = &close[1..];
@@ -1197,7 +1197,7 @@ fn spanning_repetition(
             if sep.is_some() && tail[1].text == "?" {
                 return err(tail[0].span, "`?` repeats at most once, so it takes no separator");
             }
-            return Ok(Some((lines[at + 1..k].to_vec(), sep, k + 1)));
+            return Ok(Some((lines[(at + 1)..k].to_vec(), sep, k + 1)));
         }
     }
     Ok(None)
@@ -1272,7 +1272,7 @@ fn whole_line_repetition(
         None => return Ok(None),
     };
     // What follows the `)` is an optional separator then `*`, `+` or `?`.
-    let tail = &owned[close + 1..];
+    let tail = &owned[(close + 1)..];
     let (sep, rep_at) = match tail.len() {
         1 => (None, 0),
         2 => (Some(tail[0].clone()), 1),
@@ -1363,8 +1363,8 @@ fn emit_tokens(
                     Some(c) => c,
                     None => return err(t.span, "a repetition `$( … )` is never closed"),
                 };
-                let inner = &toks[i + 2..close];
-                let tail = &toks[close + 1..];
+                let inner = &toks[(i + 2)..close];
+                let tail = &toks[(close + 1)..];
                 let is_marker = |x: Option<&Token>| {
                     matches!(x.map(|x| x.text.as_str()), Some("*") | Some("+") | Some("?"))
                 };
@@ -1644,8 +1644,8 @@ pub fn respell(lines: &mut [OutLine], ctx: u32, taken: &[String]) -> Vec<(String
             }
             // `for x in …` / `for (a, b) in …`
             if t.is_kw("for") {
-                let end = sig[i + 1..].iter().position(|x| x.is_kw("in")).map(|p| i + 1 + p).unwrap_or(sig.len());
-                for x in &sig[i + 1..end] {
+                let end = sig[(i + 1)..].iter().position(|x| x.is_kw("in")).map(|p| i + 1 + p).unwrap_or(sig.len());
+                for x in &sig[(i + 1)..end] {
                     add(x);
                 }
                 i = end;
@@ -1914,7 +1914,7 @@ pub fn collect_defs(toks: &[Token]) -> Result<(Vec<Def>, Vec<std::ops::Range<usi
                 _ => end += 1,
             }
         }
-        let arms = read_arms(&toks[i + 3..end])?;
+        let arms = read_arms(&toks[(i + 3)..end])?;
         defs.push(Def { name, arms, span: toks[i].span });
         spans.push(i..end);
         i = end;
@@ -2285,9 +2285,14 @@ pub fn expand_all_with(
     check_marks(&out, &defs[..own], procs)?;
 
     let limit = recursion_limit(&out);
+    // A macro whose expansion grows on each pass -- `sum~ $( |$t )*`, two
+    // calls for one -- doubles the file every pass and exhausts memory long
+    // before the pass limit (found by 0.13's fuzzing: killed at 32 passes,
+    // 3 GB). A size limit beside the depth limit stops it with a message.
+    let size_limit = (out.len() * 100).max(500_000);
     let mut ctx = 0u32;
     let mut regions = 0u32;
-    for _ in 0..limit {
+    for pass in 0..limit {
         // An attribute macro runs first, as in Rust -- a derive on the same
         // item sees the item only once the attribute macros have run.
         if let Some(at) = find_attribute(&out) {
@@ -2390,6 +2395,15 @@ pub fn expand_all_with(
             first.line_start = head.line_start;
         }
         out.splice(at..end, spliced);
+        if out.len() > size_limit {
+            return err(
+                call_site,
+                format!(
+                    "macro expansion grew past {size_limit} tokens after {} passes, at a call of `{name}~`; a macro whose expansion holds more calls than it consumes is a loop",
+                    pass + 1
+                ),
+            );
+        }
     }
     err(
         out.first().map(|t| t.span).unwrap_or(Span::new(0, 0)),
@@ -2446,7 +2460,7 @@ fn attributed_item(out: &[Token], at: usize, close: usize, attr_span: Span) -> R
             continue;
         }
         if start > 0 && out[start - 1].kind == Tk::Close(']') {
-            let open = (0..start - 1).rev().find(|&o| matching_close(out, o) == Some(start - 1));
+            let open = (0..(start - 1)).rev().find(|&o| matching_close(out, o) == Some(start - 1));
             if let Some(o) = open.filter(|&o| o > 0 && out[o].kind == Tk::Open('[') && out[o - 1].kind == Tk::Hash) {
                 start = o - 1;
                 continue;
@@ -2516,7 +2530,7 @@ fn expand_attribute(
     let col = line_col(&out, head);
     // The two streams: the arguments as written, and the item without this
     // attribute (plain comments dropped, doc comments kept).
-    let args: Vec<Token> = out[at + 4..close].to_vec();
+    let args: Vec<Token> = out[(at + 4)..close].to_vec();
     let item: Vec<Token> = without(&out[start..end], start, &[(at, close)])
         .into_iter()
         .filter(|t| !t.is_comment() || is_doc(t))
@@ -2645,7 +2659,7 @@ fn expand_derive(
             continue;
         }
         if start > 0 && out[start - 1].kind == Tk::Close(']') {
-            let open = (0..start - 1).rev().find(|&o| matching_close(&out, o) == Some(start - 1));
+            let open = (0..(start - 1)).rev().find(|&o| matching_close(&out, o) == Some(start - 1));
             if let Some(o) = open.filter(|&o| o > 0 && out[o].kind == Tk::Open('[') && out[o - 1].kind == Tk::Hash) {
                 start = o - 1;
                 continue;
@@ -2705,7 +2719,7 @@ fn expand_derive(
     let mut k = start;
     while k < head {
         if let Some(c) = derive_attr_at(&out, k) {
-            for t in &out[k + 4..c] {
+            for t in &out[(k + 4)..c] {
                 if t.kind != Tk::Ident {
                     return err(t.span, "derives are named side by side, `#[derive~ Describe Show]`");
                 }
@@ -2800,7 +2814,7 @@ fn quote_imported(toks: &[Token]) -> bool {
         if !t.is_kw("use") {
             return false;
         }
-        let line: Vec<&Token> = toks[i + 1..].iter().take_while(|u| u.line_start.is_none()).collect();
+        let line: Vec<&Token> = toks[(i + 1)..].iter().take_while(|u| u.line_start.is_none()).collect();
         line.iter().any(|u| u.text == "hrs_quote") && line.iter().any(|u| u.text == "quote")
     })
 }
@@ -2900,7 +2914,7 @@ fn quote_expansion(call: &[Token], col: usize, ctx: u32, base: u32) -> Result<Ve
             .min_by_key(|x| x.0);
         let Some((at, marker, is_rep)) = next else { break };
         let before = &rest[..at];
-        let after = &rest[at + marker.len()..];
+        let after = &rest[(at + marker.len())..];
         let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
         let n: usize = digits.parse().unwrap_or(0);
         if !before.is_empty() {
@@ -2913,13 +2927,13 @@ fn quote_expansion(call: &[Token], col: usize, ctx: u32, base: u32) -> Result<Ve
             let mut subs = String::new();
             let mut inner = r.inner.as_str();
             while let Some(p) = inner.find("__hrs_qv_") {
-                let (b, a) = (&inner[..p], &inner[p + "__hrs_qv_".len()..]);
+                let (b, a) = (&inner[..p], &inner[(p + "__hrs_qv_".len())..]);
                 let d: String = a.chars().take_while(|c| c.is_ascii_digit()).collect();
                 if !b.is_empty() {
                     subs.push_str(&format!(" (hrs_quote.Sub.Text {b:?})"));
                 }
                 subs.push_str(&format!(" (hrs_quote.Sub.Var {d})"));
-                inner = &a[d.len() + "__".len()..];
+                inner = &a[(d.len() + "__".len())..];
             }
             if !inner.is_empty() {
                 subs.push_str(&format!(" (hrs_quote.Sub.Text {inner:?})"));
@@ -2934,7 +2948,7 @@ fn quote_expansion(call: &[Token], col: usize, ctx: u32, base: u32) -> Result<Ve
             code.push_str(&format!(" (hrs_quote.Piece.Value (hrs_quote.to_tokens (&{})))", names[n]));
         }
         pieces += 1;
-        rest = &after[digits.len() + "__".len()..];
+        rest = &after[(digits.len() + "__".len())..];
     }
     if !rest.is_empty() {
         code.push_str(&text_piece(rest));
@@ -3389,7 +3403,7 @@ mod proc_tests {
         let (toks, trace) = expand_with(src, &fake()).unwrap();
         let x = &trace[0];
         // A call is recorded as its head, `name~`, as a `macro_rules~` call is.
-        assert_eq!((x.name.as_str(), &src[x.call_lo as usize..x.call_hi as usize]), ("hello_macro", "hello_macro~"));
+        assert_eq!((x.name.as_str(), &src[(x.call_lo as usize)..(x.call_hi as usize)]), ("hello_macro", "hello_macro~"));
         let made: Vec<&Token> = toks.iter().filter(|t| t.ctx == x.ctx).collect();
         assert_eq!(made.len(), 1);
         assert!(made[0].span.lo >= PROC_BASE && made[0].synthetic);
@@ -3418,7 +3432,7 @@ mod proc_tests {
         let src = "fn main$:\n    let s = boom~ 1\n";
         let e = expand_with(src, &f).unwrap_err();
         assert_eq!(e.msg, "`boom~` failed: boom");
-        assert_eq!(&src[e.span.lo as usize..e.span.hi as usize], "boom~");
+        assert_eq!(&src[(e.span.lo as usize)..(e.span.hi as usize)], "boom~");
         let e = expand_with("fn main$:\n    unread~\n", &f).unwrap_err();
         assert!(e.msg.starts_with("`unread~` expanded to Harsh that does not read"), "{}", e.msg);
     }
@@ -3442,7 +3456,7 @@ mod proc_tests {
         let (toks, trace) = expand_with(src, &f).unwrap();
         let e = crate::layout::build_with(toks, &Default::default()).expect_err("layout");
         let at = at_call(e.span, &trace);
-        assert_eq!(&src[at.lo as usize..at.hi as usize], "dangling~", "{}", e.msg);
+        assert_eq!(&src[(at.lo as usize)..(at.hi as usize)], "dangling~", "{}", e.msg);
     }
 
     /// Who wins a name: the file's own `macro_rules~`, then the project's
@@ -3535,7 +3549,7 @@ mod proc_tests {
         let (_, trace) = expand_with(src, &f).unwrap();
         assert_eq!(f.seen.borrow()[0], "pub struct P\n    x: i32");
         let x = &trace[0];
-        assert_eq!(&src[x.call_lo as usize..x.call_hi as usize], "#[derive~ Describe]");
+        assert_eq!(&src[(x.call_lo as usize)..(x.call_hi as usize)], "#[derive~ Describe]");
         assert_eq!(x.erased.len(), 1);
     }
 
@@ -3563,7 +3577,7 @@ mod proc_tests {
         assert_eq!(texts, ["(", "a", "+", "\"b\"", ")"]);
         let back = |t: &Token| {
             let s = at_call(t.span, &trace);
-            src[s.lo as usize..s.hi as usize].to_string()
+            src[(s.lo as usize)..(s.hi as usize)].to_string()
         };
         assert_eq!(back(made[3]), "\"b\"");
         assert_eq!(back(made[1]), "a");

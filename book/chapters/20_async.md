@@ -14,7 +14,7 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 `src/main.hrs`
 
 ```rust harsh
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 async fn say_hello name: &str -> String:
     sleep (Duration.from_millis 10) <- await     // yields to the runtime, does not block a thread
@@ -49,7 +49,7 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 `src/main.hrs`
 
 ```rust harsh
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 #[tokio.main (flavor = "current_thread")]
 async fn main$:
@@ -90,7 +90,7 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 `src/main.hrs`
 
 ```rust harsh
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 #[tokio.main (flavor = "current_thread")]
 async fn main$:
@@ -134,15 +134,15 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 
 ```rust harsh
 use tokio.sync.mpsc
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 #[tokio.main (flavor = "current_thread")]
 async fn main$:
-    let (tx, mut rx) = mpsc.unbounded_channel$
+    let ( tx, mut rx ) = mpsc.unbounded_channel$
     let tx1 = tx <- clone$
 
     let tx1_fut = async move:
-        for val in ["hi", "from", "the", "future"]:
+        for val in [ "hi", "from", "the", "future" ]:
             tx1 <- send (String.from val) <- unwrap$
             sleep (Duration.from_millis 5) <- await
 
@@ -151,7 +151,7 @@ async fn main$:
             println! "received '{value}'"
 
     let tx_fut = async move:
-        for val in ["more", "messages", "for", "you"]:
+        for val in [ "more", "messages", "for", "you" ]:
             tx <- send (String.from val) <- unwrap$
             sleep (Duration.from_millis 5) <- await
 
@@ -187,7 +187,7 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 `src/main.hrs`
 
 ```rust harsh
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 async fn slow name: &str -> &str:
     sleep (Duration.from_millis 50) <- await

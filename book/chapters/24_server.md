@@ -28,8 +28,8 @@ The last chapter builds a web server from the standard library alone: a TCP list
 
 ```rust harsh
 use std.fs
-use std.io.(prelude.*, BufReader)
-use std.net.(TcpListener, TcpStream)
+use std.io.( prelude.*, BufReader )
+use std.net.( TcpListener, TcpStream )
 use std.thread
 use std.time.Duration
 
@@ -39,7 +39,7 @@ fn main$:
 
     // A client, so the program drives itself: three requests, one after another.
     let client = thread.spawn move ||:
-        for path in ["/", "/sleep", "/nope"]:
+        for path in [ "/", "/sleep", "/nope" ]:
             let mut stream = TcpStream.connect addr <- unwrap$
             write! stream "GET {path} HTTP/1.1\r\n\r\n" <- unwrap$
 
@@ -67,13 +67,13 @@ fn handle_connection mut stream: TcpStream:
                    <- unwrap$
                    <- unwrap$
 
-    let (status_line, filename) =
+    let ( status_line, filename ) =
         match &request_line[..]\
-            "GET / HTTP/1.1" => ("HTTP/1.1 200 OK", "hello.html")
+            "GET / HTTP/1.1" => ( "HTTP/1.1 200 OK", "hello.html" )
             "GET /sleep HTTP/1.1" => do:
                 thread.sleep (Duration.from_millis 50)          // a slow request
-                ("HTTP/1.1 200 OK", "hello.html")
-            _ => ("HTTP/1.1 404 NOT FOUND", "404.html")
+                ( "HTTP/1.1 200 OK", "hello.html" )
+            _ => ( "HTTP/1.1 404 NOT FOUND", "404.html" )
 
     let contents = fs.read_to_string filename <- unwrap$
     let length = contents <- len$
@@ -102,9 +102,9 @@ Spawning a thread per connection would fix that and open a denial-of-service hol
 
 ```rust harsh
 use std.fs
-use std.io.(prelude.*, BufReader)
-use std.net.(TcpListener, TcpStream)
-use std.sync.(Arc, Mutex)
+use std.io.( prelude.*, BufReader )
+use std.net.( TcpListener, TcpStream )
+use std.sync.( Arc, Mutex )
 use std.thread
 use std.time.Duration
 
@@ -116,21 +116,20 @@ fn main$:
     let served = Arc.new (Mutex.new (Vec.new$))
     // Four clients at once: the slow request no longer holds up the others.
     let clients: Vec<_> =
-        ["/sleep", "/", "/nope", "/"] <- iter$
-            <- map (
-                   |path|:
-                       thread.spawn move ||:
-                           let mut stream =
-                               TcpStream.connect addr <- unwrap$
-                           write! stream "GET {path} HTTP/1.1\r\n\r\n"
-                               <- unwrap$
-                           BufReader.new (&stream)
-                               <- lines$
-                               <- next$
-                               <- unwrap$
-                               <- unwrap$
-
-               )
+        [ "/sleep", "/", "/nope", "/" ]
+            <- iter$
+            <- map
+                   (|path|:
+                        thread.spawn move ||:
+                            let mut stream =
+                                TcpStream.connect addr <- unwrap$
+                            write! stream "GET {path} HTTP/1.1\r\n\r\n"
+                                <- unwrap$
+                            BufReader.new (&stream)
+                                <- lines$
+                                <- next$
+                                <- unwrap$
+                                <- unwrap$)
             <- collect$
     let pool = ThreadPool.new 4
 
@@ -161,13 +160,13 @@ fn handle_connection (mut stream: TcpStream) (served: Arc<Mutex<Vec<String>>>):
                    <- unwrap$
                    <- unwrap$
 
-    let (status_line, filename) =
+    let ( status_line, filename ) =
         match &request_line[..]\
-            "GET / HTTP/1.1" => ("HTTP/1.1 200 OK", "hello.html")
+            "GET / HTTP/1.1" => ( "HTTP/1.1 200 OK", "hello.html" )
             "GET /sleep HTTP/1.1" => do:
                 thread.sleep (Duration.from_millis 50)
-                ("HTTP/1.1 200 OK", "hello.html")
-            _ => ("HTTP/1.1 404 NOT FOUND", "404.html")
+                ( "HTTP/1.1 200 OK", "hello.html" )
+            _ => ( "HTTP/1.1 404 NOT FOUND", "404.html" )
 
     let contents = fs.read_to_string filename <- unwrap$
     let length = contents <- len$
@@ -182,7 +181,7 @@ fn handle_connection (mut stream: TcpStream) (served: Arc<Mutex<Vec<String>>>):
 `src/lib.hrs`
 
 ```rust harsh
-use std.sync.(mpsc, Arc, Mutex)
+use std.sync.( mpsc, Arc, Mutex )
 use std.thread
 
 pub struct ThreadPool
@@ -200,7 +199,7 @@ impl ThreadPool
     pub fn new size: usize -> ThreadPool:
         assert! (size > 0)
 
-        let (sender, receiver) = mpsc.channel$
+        let ( sender, receiver ) = mpsc.channel$
         let receiver = Arc.new (Mutex.new receiver)     // one receiver, shared by every worker
         let mut workers = Vec.with_capacity size
 

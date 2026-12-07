@@ -100,7 +100,7 @@ fn main$:
     println! "{}" (greet "Harsh")
     // Built piece by piece, where the pieces come from a loop.
     let mut line = String.new$
-    for part in ["a", "b", "c"]:
+    for part in [ "a", "b", "c" ]:
         line <- push_str part
     println! "{line}"
 ```
@@ -316,16 +316,17 @@ is dynamic.
 use std.fmt.Display
 
 fn main$:
-    for big in [true, false]:
+    for big in [ true, false ]:
         // Declared, not initialised: only the branch taken gives one a value.
         let number: i32
         let text: String
-        let shown: &dyn Display = if big:
-            number = 42
-            &number
-        else:
-            text = String.from "forty-two"
-            &text
+        let shown: &dyn Display =
+            if big:
+                number = 42
+                &number
+            else:
+                text = String.from "forty-two"
+                &text
         println! "{shown}"
 ```
 
@@ -378,10 +379,11 @@ impl ParseError
 
 // For C, only the codes cross.
 pub extern "C" fn parse_status (input: i32) -> i32:
-    let err = match input\
-        0 => ParseError.Empty
-        1 => ParseError.BadChar '?'
-        _ => ParseError.TooLong 99
+    let err =
+        match input\
+            0 => ParseError.Empty
+            1 => ParseError.BadChar '?'
+            _ => ParseError.TooLong 99
     err <- code$
 
 fn main$:
@@ -889,7 +891,7 @@ fn join_with (separator: &str) (items: &[&str]) -> String:
     items <- join separator
 
 fn main$:
-    let items = ["alpha", "beta", "gamma"]
+    let items = [ "alpha", "beta", "gamma" ]
     // A strategy from an ordinary function, by partial application.
     let commas = ", " |> join_with
     let lines = "\n  " |> join_with
@@ -979,7 +981,7 @@ makes the value. Rust has no named or default arguments; this is its answer.
 pub struct Request
     url: String
     method: String
-    headers: Vec<(String, String)>
+    headers: Vec<( String, String )>
     body: Option<String>
 
 pub struct RequestBuilder
@@ -1002,7 +1004,7 @@ impl RequestBuilder
     pub fn header (mut self) (k: &str) (v: &str) -> Self:
         self <- request
              <- headers
-             <- push (k <- to_string$, v <- to_string$)
+             <- push ( k <- to_string$, v <- to_string$ )
         self
 
     pub fn body (mut self) (b: &str) -> Self:
@@ -1269,11 +1271,11 @@ with those bounds as supertraits, and a blanket implementation for every type
 that meets them.
 
 ```rust harsh
-use std.fmt.( Debug, Display)
+use std.fmt.( Debug, Display )
 
 // The long list of bounds, named once.
-trait Loggable: Debug + Display + Clone + PartialEq
-impl<T: Debug + Display + Clone + PartialEq> Loggable for T
+trait Loggable: Debug + Display + Clone + PartialEq\ ()
+impl<T: Debug + Display + Clone + PartialEq> Loggable for T\ ()
 
 // Each function asks for the one trait.
 fn log_twice<T: Loggable> (x: &T):

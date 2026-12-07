@@ -32,7 +32,13 @@ fn setup(tag: &str) -> (PathBuf, String) {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     assert!(Command::new(hrs()).args(["new", "app"]).current_dir(&d).output().unwrap().status.success());
-    let path = format!("{}:{}:{}", d.join("a").display(), d.join("b").display(), std::env::var("PATH").unwrap());
+    // The inherited PATH, for the tools `hrs` runs, without any folder that
+    // holds a `dx` of its own: the counts below are the two fakes', not the
+    // machine's (the user's Mac has Dioxus's and Deno's, and two tests
+    // counted four -- found by ChatGPT's review of 0.12.0).
+    let inherited = std::env::var("PATH").unwrap();
+    let rest: Vec<&str> = inherited.split(':').filter(|p| !Path::new(p).join("dx").exists()).collect();
+    let path = format!("{}:{}:{}", d.join("a").display(), d.join("b").display(), rest.join(":"));
     (d, path)
 }
 

@@ -1,5 +1,291 @@
 # Changelog
 
+## 1.0.0-rc.4 — 2026-12-07
+
+The fourth candidate of 1.0, after ChatGPT's review of 1.0.0-rc.3. Its acceptance script failed 12 checks on rc.3, all reproduced first; it passes 15 of 15 on rc.4. 1.0.0-rc.3 was handed over, never published. The syntax and the minimum Rust (1.85) are unchanged.
+
+- **`hrs-from` keeps every trailing comma a macro can see.** rc.3 dropped it for a list of standard names, so a local `macro_rules! vec` that counts its commas printed 1 instead of 2 after a round trip. A name does not say which macro it is, so Rust's `vec!(1, 2,)` now always becomes the brace form `vec! {1, 2,}`, and `vec!(1, 2)` the compact `vec! 1 2`. Harsh's `vec! 1 2 3` is still written without a trailing comma and comes back as written. `tests/roundtrip.rs`: `converted_macro_keeps_a_trailing_comma_it_can_see` (the shadowed `vec!`, with and without the comma), `harsh_macro_forms_survive_the_round_trip`.
+- **Version requirements are read by Cargo's own parser**, the `semver` crate (a new dependency). rc.3's grammar of its own accepted `0.01`, `+0.1.6` and `0.*.6`, and refused `0.1.6+local`, each unlike Cargo. `hrs_std`'s requirement in `Hrs.toml` repeats Cargo's warning about build metadata, since cargo never sees it.
+- **`hrs new` checks a name as `cargo new` does**, with its messages: Unicode identifier characters (`unicode-ident`, already in the dependency graph), no leading digit, Rust keywords, `test`, and `deps`, `build`, `examples`, `incremental` refused for a program and warned about for a library. A leading `-` is checked on the last part of the path, so `/…/-foo` is refused. `café` is made, with Cargo's warning that non-ASCII names are not supported by Rust; so are `std` and the reserved Windows names, with Cargo's warnings. rc.3 refused `gen`, which Cargo accepts. `tests/project_commands.rs`: `new_names_follow_cargo_new`, each answer checked against `cargo new`.
+- `hrs_proc_macro` 0.2.11 requires `harsh-lang` 1.0.0-rc.4.
+
+## 1.0.0-rc.3 — 2026-12-07
+
+The third candidate of 1.0, after ChatGPT's review of 1.0.0-rc.2. Each finding was reproduced on rc.2 first and is fixed with a test that fails on rc.2's answer. 1.0.0-rc.2 was handed over, never published. The syntax and the minimum Rust (1.85) are unchanged.
+
+- **Converted macros keep a trailing comma they can see.** `hrs-from` wrote `stringify!(north,)` as `stringify! north`, and a `macro_rules!` that counts its commas got one fewer (`shape!` printed 1, not 2). A macro whose arguments end in a comma now keeps the brace form, unless it is one of the standard macros known to ignore the comma (`vec!`, `println!`, `assert_eq!` and the rest). `tests/roundtrip.rs`: `converted_macro_keeps_a_trailing_comma_it_can_see`, running both programs.
+- **`hrs_std`'s requirement in `Hrs.toml` is checked.** `hrs_std = "=99.0.0"` built with the shipped 0.1.6, because the crate is folded in and cargo never sees the requirement. It is now read with Cargo's rules (`^`, `~`, `=`, comparisons, wildcards, comma lists, pre-releases) and refused, naming both versions, when the shipped `hrs_std` does not meet it. A `path` entry is not checked.
+- **The distribution check reads the dependency tables.** It scanned lines: `hrs_quote = "*"` was refused though cargo accepts it, and a key in `[package.metadata.…]` was taken for a dependency. It now reads `[dependencies]` and its kin with Cargo's requirement rules, and skips path dependencies. `tests/manifests.rs`: `hrs_std_requirement_is_checked_before_folding`, `distribution_versions_follow_cargo`.
+- **The Playground file rewrites paths, not text.** `println! "hrs_std::Matrix"` printed `crate::hrs_std::Matrix` in the single file sent to the Rust Playground. Strings, raw strings, characters and comments are now copied as written. `tests/roundtrip.rs`: `single_file_rewrites_paths_not_text`.
+- **Command lines cargo would refuse exit 2 and write nothing**: `hrs a.hrs -o` and `--map` with no path, `hrs-from s.rs -o`, `hrs new one two` (it made `one/`), and `hrs new 'my app'` (it wrote `name = "my app"`). `hrs new` checks the package name, the path's last part, by Cargo's rules: letters, digits, `-` and `_`, no leading digit, no Rust keyword. Parent directories may be named anything. `tests/project_commands.rs`: `command_lines_cargo_would_refuse_exit_2_and_write_nothing`.
+- **The release check's round trip uses two separate trees.** It checked each returned file beside the original files, so a returned `mod garden;` read the original `garden.rs`. Originals and returned files are now copied to their own trees under their canonical names. The garden fixture is a negative control: with its returned leaf renamed, the check must fail. `hrs_std` and `serde_json` are supplied as compiled crates, so the pairs that use them are checked too.
+- **`hrs fmt` over Harshlings' solutions**: the release check holds the formatter's two invariants (the Rust unchanged, idempotent) over the solutions as well (`HRS_FMT_EXTRA`).
+- **`COMPATIBILITY.md`, the formatter**: it promised that `hrs fmt` "never adds, removes or changes a token", but moving a struct between one line and several adds or drops a field's comma and a declaration's `\`. The promise now says what is tested: the Rust a file transpiles to never changes.
+- The Jupyter kernel's test finds `false` on the path, instead of assuming `/bin/false`.
+- `hrs_proc_macro` 0.2.10 requires `harsh-lang` 1.0.0-rc.3.
+
+## 1.0.0-rc.2 — 2026-12-07
+
+ChatGPT's bundle named this candidate 1.0.1-rc.1. Its release would then have been 1.0.1, with no 1.0.0 before it, so it is 1.0.0-rc.2 (the user left the number to Claude); 1.0.1-rc.1 was handed over, never published, and is retired.
+
+This is a separate candidate for independent review. The previous candidate remains 1.0.0-rc.1.
+
+- Rust-to-Harsh conversion preserves the arguments of parenthesized macros containing struct literals and of ABI-qualified function pointers. The forward emitter keeps callable bounds separate from function parameters. The Book's shoe filter, thread pool and the Nomicon's C callback round-trip through rustc.
+- The release check type-checks returned Rust for every corpus input whose initial Rust type-checks as a standalone Rust 2021 library. Three regression tests also run both programs and check their answers.
+- Creating a project in a nested or absolute directory uses its final directory name as the Cargo package name.
+- The public and development dependency locks use their manifests’ local versions. The release retains the preceding candidate’s registry pins. The embedded macro runtime is 0.2.9. The syntax and the minimum Rust version remain those of the preceding candidate.
+
+## 1.0.0-rc.1 — 2026-12-06
+
+The first release candidate of 1.0 (the user, 6 December). It holds 0.10.0 to 0.14.2, handed over and never published; against the published 0.9 it is breaking (`RELEASE.md` lists what is refused). ChatGPT's review and the checks on a Mac run on this candidate; what they find is fixed in the next one.
+
+- **`COMPATIBILITY.md`**: what 1.x keeps (programs and their behaviour, the commands and their options, projects), what it may change (the generated Rust's text, messages, `hrs fmt`'s layout, `hrs-from`'s Harsh), how a form leaves the language (deprecated in a minor release, refused only in a major one), the minimum Rust (1.85), the platforms tested, and what a pipe cannot know.
+- **`pub (in path)` is read as Rust reads it**: the path from the item's own module, `pub (in super.super)` included. Until now any path but `in crate.…` was read as private, so a glob that should see the function missed it and its pipe became a plain call rustc refused. `tests/arities.rs`: `pub_in_a_relative_path_is_read_as_rust_reads_it`, with a control that must stay invisible.
+- **Kept, by ruling**: a pipe as a closure's whole body is refused (`|x| (2 |> f)`, not `|x| 2 |> f`); a function reached by an explicit path is rustc's to check for visibility.
+- `hrs_proc_macro` 0.2.8 requires `harsh-lang` 1.0.0-rc.1.
+- The README's Acknowledgements are in the author's own voice, with a third paragraph crediting ChatGPT's reviews and fixes (the retrospective quotes them).
+- The Book's front matter tells, in the author's own voice, how Claude asked him to justify removing the braces and how ChatGPT joined the project as a reviewer.
+
+## 0.14.2 — 2026-12-06
+
+A correctness patch to 0.14.1. The results of four previously failing review programs now agree with Rust. The syntax, whitespace rulings and minimum Rust version from 0.14.1 still apply.
+
+- A closure parameter is visible inside its own body. A partial application beside that closure keeps the arity of the project function.
+- Each conventional Cargo target follows its own out-of-line Harsh module declarations. A library and a binary can share the same file. When a pipe in a shared file would generate different Rust in its two contexts, the compiler points to the pipe and asks for an explicit call or closure.
+- Glob imports respect the visibility of namespace components and distinguish public from crate-private items across the library/binary boundary. Re-export paths are resolved in their declaring modules, including private intermediary aliases.
+- Incremental builds hash the source-file-to-module mapping as well as signatures. Moving an unchanged source between crates invalidates its previous lowering.
+- The development release script checks command exit status, keeps book failure logs, checks both round-trip stages for each successful translation, and compares actual trees on macOS and Linux.
+
+## 0.14.1 — 2026-12-06
+
+A converter fix and a new gate; nothing in the language changes. 0.14.0 was handed over, never published, and comes with it.
+
+**Fixed:** a raw string spanning lines, with a `"` and a `//` inside (`r#"… fetch("https://…") …"#`), put the body of a block written later in a call (`spawn(async move { .. })`) at the wrong indentation, and `hrs-from`'s Harsh did not transpile back. The converter's scan for a string continued from a line above knew only ordinary strings, and looked at the last 60 lines alone. It reads raw strings now, `r#"…"#`, `br##"…"##`, from the output's start. Found on the website's playground page; in 0.13.0 too. `tests/roundtrip.rs`: `a_raw_string_with_quotes_before_a_block_in_a_call`, failing on either fault.
+
+**The round trip in the release check:** `corpus.sh` now transpiles each converted file again, and `release-check.sh` reports it ("Round trip": 541 files, each transpiling back).
+
+## 0.14.0 — 2026-12-06  (`hrs_std` 0.1.6, `hrs_proc_macro` 0.2.7 on `harsh-lang` 0.14, `hrs_quote` and `hrs_syn` 0.1.1 -- their minimum Rust only; Harshlings 0.1.11, the Jupyter kernel 0.1.3 and the VS Code extension 0.1.6, unchanged)
+
+**Breaking**, and meant to be the last 0.x. Two refusals ruled on 6 December, manifests read as TOML, and the minimum Rust raised to 1.85. Every file in the books, the examples, the website and Harshlings' solutions gives the same Rust as with 0.13.0.
+
+**Refused (breaking):**
+
+- **A unary minus apart from what it negates**: `x + - y`, `x - - y`, `x == - y`, `let z = - y`, `(- 1)`, `0.. - 1`, a pattern `- 1 =>`. Write `-y`, `(-1)`:
+
+  ```text
+  error: `- y`: a unary minus stands against what it negates, `-y`
+  ```
+
+  A minus after an operand is binary, spaced or tight (`a - b`, `a-b`), and a section's minus is binary (`||- 1||`). `!` and `*` are not judged. Supersedes "`(- 1)` is `-1`" (3 December).
+- **`<<-`, in every spacing** (`x <<- 1`, `x<<-1`, `x <<-1`): reserved for a binding form a later Harsh may have. A shift by a negative is `x << -1`. Until now `x <<- 1` meant `x << -1`.
+
+`hrs-from` writes a unary minus tight (Rust's `x + - y` was `x + - y`), so converted Rust passes. The corpus had none of either form; the converter's Harsh for three matrix programs changes from `(- 2.0)` to `-2.0`.
+
+**Fixed:** a prefixed literal first in a macro's arguments, `vec! -3.0 4.0` or `m! &3 4`, was refused ("a literal cannot be applied"), though `vec! -x 4` and `f -3.0 4.0` were read as decision 54 says: a macro's `!` is a callee like a name. Found by the release check, since `hrs-from`'s tight minus wrote exactly that for a matrix example; until 0.14 its `(- 3.0)` had hidden it.
+
+**Manifests are read and edited as TOML** (ChatGPT's finding 5 on 0.12.0), through `toml_edit`, which keeps comments and layout when `hrs add` or `hrs migrate` writes. Each of these was wrong until now, and is a test:
+
+- a Harsh library named by `[dependencies.mylib]` / `path = "../mylib"`, by `mylib.path = "../mylib"`, or by `mylib = { path="../mylib" }` without spaces: not transpiled, or its path left relative in `export/Cargo.toml`, so the build failed;
+- `version = "1.2.0" # stable` read as `1.2.0" # stable`;
+- `"hrs_std" = "0.1"`, `hrs_std.version = "0.1"`, `[dependencies.hrs_std]` in `Hrs.toml`: not seen, and `hrs add hrs_std` added a duplicate;
+- `workspace.members = [..]` at the top level: not a workspace;
+- `[dependencies.hrs_std]` in `Cargo.toml`: not refused, not moved by `hrs migrate`;
+- `[workspace.dependencies.serde]`, a table of its own, inherited with `workspace = true`: not found.
+
+Every dependency table is read now (`dev-`, `build-`, `target.'cfg(..)'.`), so a Harsh library named only in `[dev-dependencies]` is transpiled too. The `export/Cargo.toml` of the website and the books' projects is the same as 0.13.0 wrote. A manifest that is not TOML gets the parser's message, by line and column.
+
+**Minimum Rust 1.85** (from 1.75), the TOML parser's; `harsh-lang` and the four distribution crates declare it.
+
+**Not done, by the user's decision:** the split of the large modules (ChatGPT's suggestion on 0.12.0) moves to after 1.0.
+
+## 0.13.0 — 2026-12-06  (`hrs_proc_macro` 0.2.6, now on `harsh-lang` 0.13; `hrs_std` 0.1.5, Harshlings 0.1.11, the Jupyter kernel 0.1.3 and the VS Code extension 0.1.6, unchanged)
+
+Verification, on the road to 1.0. No syntax changes. A pipe now finds its function by the rest of Rust's rules, the whole corpus is held to invariants instead of examples, and fuzzing found and fixed two crashes. Nothing 0.12.2 compiled changes: the corpus, 545 files with Harshlings' solutions, gives the same Rust, `hrs fmt` output and `hrs-from` output, byte for byte.
+
+**Fixed -- a pipe finds its function** (section 5 of ChatGPT's second review of 0.12.1, and its note on 0.12.2). Each case below gave a plain call where the program needed a closure, or the reverse; each is now a test that compiles and runs its program:
+
+- **A closure's parameter** is a local value: `|scale| (2 |> scale)` called a function `scale` of two parameters, `move |__hrs1| scale(2, __hrs1)`, where the parameter takes one.
+- **A re-export** is followed to its function: `pub use inner.scale` in `api`, then `2 |> api.scale`, `use api.scale`, a glob re-export or `as` -- each was `api::scale(2)`, refused by rustc.
+- **A glob brings in only what it can see**: a private `second.scale`, or a `pub (super)` one from outside its parent, beside a public `first.scale`, was refused, "comes in through two globs". Two visible functions of different counts are still refused.
+- **A child's `use super.*`** brings in the parent's private imports (`use crate.first.scale` in `math`, then `2 |> scale` in `math.inner`).
+- **Each Cargo target is a crate of its own**: beside `src/lib.hrs`, `main.hrs` and `src/bin/*.hrs` shared one module path with the library, so their functions of one name shared a key and the file read last lent its count; and a binary's `demo.scale`, the library by the crate's name, was unknown.
+- **A function a macro declares** stays unknown, the pipe a plain call (pinned, it already was).
+
+**Fixed -- found by fuzzing:**
+
+- A `struct` (or `union`) with no name panicked `hrs` ("index out of bounds"); it is handed to rustc, which names the error.
+- A macro whose expansion holds more calls than it consumes doubled the file on each pass and was killed for memory long before the 128-pass limit (`sum~ $( |$t )*`: 3 GB by pass 32). Expansion now also stops past 500,000 tokens, or 100 times the file, with a message naming the macro.
+
+**The tests -- invariants over the corpus** (`tests/invariants.rs`):
+
+- A clean build, an incremental one after touching a file, and a clean one again write the same Rust, over every Harsh project in the tree (the books' projects and the website; those that build a proc-macro runner are left to the books' builders).
+- `hrs fmt` changes no token and is idempotent over every `.hrs` in the tree, Design Patterns, the Harshonomicon and the website now included.
+- Spellings that mean one thing give one Rust: `shout <<| trim`, `trim |>> shout`, `shout • trim`, `shout ∘ trim`; `1 |> add <| 2` and `add 1 2`.
+- Malformed input gets a message, never a crash: every corpus file mutated 8 times from a fixed seed (words and lines deleted, duplicated, swapped; brackets and marks inserted; lines re-indented), through `hrs` and `hrs fmt`. `HARSH_FUZZ_ROUNDS` runs more; 64 each (30,720 inputs) found no more, and `hrs-from` over 8,656 mutated Rust files found nothing.
+
+**The tools:** a release check that runs every gate and writes a report, each line saying whether it ran or why not (`cargo test`, deep fuzzing, `check.sh`, the corpus against the previous release, Harshlings, the four books, the docs, public/development parity, the developer book, Miri, the minimum Rust); the corpus snapshot is part of the development tree.
+
+**Removed:** `juxt::rewrite_pipes`, `rewrite_pipes_in` and `line_scopes`, the pre-0.12.2 path nothing called; their documentation moved to the live one.
+
+**Process, written down:** the syntax freeze until 1.0 and the independent review that closes every release (`docs/DECISIONS.md`, `RELEASE.md`).
+
+## 0.12.2 — 2026-12-05  (`hrs_proc_macro` 0.2.5, `hrs_std` 0.1.5, Harshlings 0.1.11, the Jupyter kernel 0.1.3 and the VS Code extension 0.1.6, unchanged)
+
+Two programs that worked in 0.12.0 broke in 0.12.1, while it fixed another bug; this puts them back. Found by ChatGPT's review of 0.12.1's fourth build, which also wrote the fix; each case was reproduced on 0.12.1 first. No syntax changes, and nothing 0.12.1 accepted changes meaning.
+
+**Fixed:**
+
+- **An inner `use` lost to an outer `let`.** 0.12.1 let a local value shadow every function of its name, wherever the `use` stood. With `let scale = |x| x * 10` in `main` and `use math.scale` inside an `if` block, `2 |> scale` in that block became `scale(2)`, and rustc refused it. A pipe now walks out from the call one block at a time, as Rust resolves a name: in each block, a `let` comes before that block's `use`s, and a block's `use` wins over a `let` further out. A `use` in a function's body also hides one of its parameters. Leaving the block brings the outer `let` back.
+- **A glob through a module alias was missed.** `use math as m` then `use m.*` made `2 |> ops.scale` a plain call, `ops::scale(2)`; `use math.*` worked. An import's leading alias is now followed from the block that declares it, through chains of aliases (a cycle is unknown). An inner `use second as m` does not redirect an outer `use m.*`.
+- **A partial belonged to its name, file-wide.** `let f = 1 |> add3` in one block and `let f = |x| x * 10` in a sibling block shared one entry, so the second `2 |> f` was read as a partial of `add3`. A partial's remaining count now belongs to the `let` that made it: a sibling block, another function or a later `let` of the name has its own.
+
+**The tests:** `tests/arities.rs` gains six tests and two more ways of reaching a function, each program compiled and run with its output checked: an inner `use` beside an outer `let`, a glob through an alias at its declaration, a parameter hidden by a body's `use`, a partial rebound in nested blocks, a partial in sibling blocks, a glob through an alias and through a chain of aliases. All six fail on 0.12.1. A seventh pins what was already right, a parameter shadowing a function of its name at the top level, in a `mod` and in an `impl`, since 0.12.2 changes how a parameter's block is counted.
+
+**Not yet:** a private function behind a second glob can still make the two-globs refusal fire wrongly, and re-exports are still not followed (`docs/ROADMAP.md`, 0.13).
+
+## 0.12.1 — 2026-12-05  (`hrs_proc_macro` 0.2.5, `hrs_std` 0.1.5, Harshlings 0.1.11, the Jupyter kernel 0.1.3 and the VS Code extension 0.1.6, unchanged)
+
+Correctness, from ChatGPT's independent reviews, each finding checked against the source first. No syntax changes.
+
+**Fixed:**
+
+- **An incremental build wrote stale Rust.** A file that partially applied another file's function kept its old closure when only the other file changed: `hrs` reported `transpiled 1 of 2 file(s)`, and only touching the first file brought the right closure. The project's arities and constructors are now part of `.hrs/stamp`; a change to any file's signatures transpiles every file again. An incremental build writes the Rust a clean one writes, and a test holds it.
+- **A pipe took its arity from the wrong function.** With `first.scale` taking two parameters and `second.scale` one, `3 |> first.scale` became `first::scale(3)`, not a closure: arities were kept by bare name, the last declared winning. A pipe now finds which binding its function's name reaches, as Rust would, and only then reads that function's arity:
+
+  - a local value, a `let` or a parameter, shadows every function of its name (`let scale = |x| x * 10` then `2 |> scale` took an unrelated `other.scale`'s two parameters);
+  - then the nearest `use` that names it, in its block, its function or its module, `as` followed (`use first.{scale as multiply}` then `2 |> multiply` was a plain call; two functions' own `use`s overwrote each other);
+  - then a function of the line's own module;
+  - then what the nearest globs bring in, `use math.*` making `ops.scale` reach `math.ops.scale`.
+
+  A path is read as Rust reads it, from the line's module or `crate`, `self`, `super`, its first name through a `use` or a glob. An `impl`'s methods are their type's: `A.new` and `B.new` no longer collide.
+- **What no rule reaches is unknown, never lent an arity**: a function from outside the project, a local value, a method, a re-export. Its atoms are the whole call and rustc checks it, as for any function Harsh does not know. `use std.cmp.max` and `std.cmp.max` beside a project `max` of one parameter were refused for "1 parameter(s)"; a dependency's `vendor.stats.max` was refused beside an unused local `spare.vendor.stats.max`. Both are now `max(2, 5)`.
+- **Two globs bringing in different functions of one name are refused**, as Rust refuses the name:
+
+  ```text
+  error: `scale` comes in through two globs with different numbers of parameters (`first.scale` takes 2, `second.scale` takes 1), and this pipe can't tell which it calls: name it by its path, `first.scale`
+  ```
+
+  This is the only new refusal. One glob is never ambiguous: `use first.*` beside a `second.scale` brings in `first.scale` alone.
+
+These came from ChatGPT's four reviews (of 0.12.0, then of three builds of 0.12.1) and Ben's own renamed import; each was reproduced first and is a test that compiles and runs its program, two of them run through `hrs run` with a Rust dependency.
+
+**The tests:**
+
+- The round trip compares a one-element tuple's comma: `(x,)` and `(x)` compared equal. It drops a comma before `)` only when it is certainly optional, a turbofish's `<…>` read as brackets and a comparison's `>` as no call (`(1,) > (0,)`, `(f::<i32, i32>(),)`). A call's trailing comma still means nothing.
+- `tests/arities.rs` compiles and runs each program it checks: a closure and a plain call can both look right in the Rust.
+- `tests/run_any_program.rs` no longer counts the machine's own `dx` programs (two tests failed on a Mac with Dioxus's and Deno's).
+- `tests/readme.rs`: the README's Harsh blocks transpile, and its Status section names the minor version it describes, so it is reread at every minor release.
+
+**Documents and comments:**
+
+- The README describes Harsh as it is: a source-to-source compiler targeting Rust, with syntactic lowering and delegated semantic analysis. It said the transpiler "understands block structure and nothing else" and that juxtaposed calls were deferred.
+- The faults the developer book's 4th edition listed: `ranges.rs`'s module comment and `atom_end`'s doc (a range is no longer an atom), `check_arrow_spacing`'s doc (`x< -y` is refused), `empty_item_bodies`'s doc comment put back above it, an orphaned comment and the dead `if_value_header_old` in `fmt.rs`, `emit.rs`'s `group` doc and the unused `Group::bare`. `hrs migrate` lists each name once (`dedup` removed only neighbours).
+
+## 0.12.0 — 2026-12-03  (`hrs_proc_macro` 0.2.5, now on `harsh-lang` 0.12; Harshlings 0.1.11, two hints; `hrs_std` 0.1.5, the Jupyter kernel 0.1.3 and the VS Code extension 0.1.6, unchanged)
+
+0.11.0 was handed over and never published; its changes stand, except where this entry says otherwise. The user's rulings of 2 and 3 December: Rust's precedence carries over, and Harsh refuses only where the spacing says otherwise; `a[i, j]` and `a[(i, j)]` both stay.
+
+**Breaking:**
+
+- **Spacing agrees with precedence.** An operator written tight whose operand holds a space -- a call, a spaced operator -- is refused, the message naming both ways to isolate it:
+
+  ```text
+  error: the spacing contradicts precedence: in `0..n - 1`, the tight `..` binds last; isolate what goes together, `0..(n - 1)`
+  ```
+
+  `fun x+1`, `f flags&mask`, `a + 1..b * 2`, `take 0..3`, `x..half 6`, `half 6..x`, `g (a)..(b)`, `fun &x<-len$` are refused; `0..n-1`, `2 + fun x - 1`, `fun &x + 1`, `0..(n - 1)` are fine.
+- **A range is never an atom.** `take 0..3` read `take(0..3)` (since 0.2); by Rust's precedence it is `take(0)..3`, so it is refused, and a range argument is isolated, `take (0..3)`. 0.11.0's `half 6..x` as `half(6..x)` and `g (a)..(b)` as `g(a..b)` go with it.
+- **A tight prefix after a space starts an argument**: `fun &x &b c &d` is `fun(&x, &b, c, &d)`, `f -1` is `f(-1)`, `f *c`, `f !ok`, `f &mut x`, `f &&x`, methods too, `guess <- cmp &secret`. `a -b` was a subtraction and is now the call `a(-b)`; subtraction is `a - b` or `a-b`. A reference no longer needs isolating, and `Some &x` is the ordinary case, not a constructor's exception.
+- **`<-` is tight on both sides or spaced on both.** `x<-len$` is accepted (refused since 0.5.0); `x<- y` and `x <-y` stay refused; the comparison is `x < -y`.
+- **A tight `<` or `>` is judged like every operator** (ruled 3 December): `f a<b` is refused, as `f a<=b` was. A generic list's angles are not judged: after a `.`, in a type, on a header line, in a qualified path.
+- **An operator is tight on both sides or spaced on both** (ruled 3 December): `x+ 1`, `f flags& mask`, `x< -1`, `a ||- b` are refused, as a one-sided `<-` is.
+
+**New:**
+
+- **Function composition** (ruled 4 December): `f <<| g` is f after g, `move |x| f(g(x))`; `g |>> f` the same in the pipes' order; `f • g` (U+2022, Option-8) and `f ∘ g` (U+2218) the same as `<<|`. The degree sign `°` is refused, naming `∘`. Neither composition nor sections are rewritten inside a macro's brace body.
+
+**Fixed:**
+
+- A closure with typed parameters and a literal body on one line, `|m: String, a: u32| E\ msg = m, span = a`, was refused as the old literal form, naming `a` (in 0.12.0 and before; `hrs-from` writes this form). The check now skips a closure's parameters.
+- **Operator sections**: `||+ 1||` is `|x| x + 1`, `||10 -||` is `|x| 10 - x`, `xs <- filter ||> 0||`. Parentheses only group, so `(- 1)` stays `-1` and sections have their own bars; `|| -1` is still a closure that takes nothing.
+
+**The tools:**
+
+- `hrs fmt` formats and never adds or removes a token: it no longer writes `Some (&1)` as `Some &1`, nor `\ ()` after a bare `impl` header, and it never respaces a line into a refused form (`0..n-1` stays tight).
+- `hrs` keeps a range bound's parentheses in the Rust when the bound holds an operator, `0..(n - 1)`; other parentheses Rust does not need still go.
+- `hrs-from` writes the minimal Harsh under the new rules: `f &x`, `read_line &mut s`, `f -1`, `take (0..3)`, `0..(n - 1)`; a tight Rust operator next to a call is spaced, `v <- len$ - 1` (it wrote `v <- len$-1`, and `5-1` as `5 -1`). A one-sided operator in the Rust is spaced, `y> x` to `y > x`, and so is one after `?`, `x? + 1` (it wrote `x?+ 1`).
+- `hrs` writes a section's closure as Rust writes one, `|x| x + 1`, and an argument after a closure with a space, `f(|x| x + 1, 3)`.
+
+**Fixed:**
+
+- `hrs-from` wrote a documented method's parameters bare, `fn f &self (x: T)` (a doc comment hid them from the parameter table).
+- `f !ok` was the macro call `f!(ok)`: a macro's bang is glued to its name.
+- An argument after a block's tail, `f (P\ x = 1) &t`, was left outside the call.
+
+**Taught in:** the Book's chapter 2 (2.7 rewritten, a new 2.8 *Precedence* with the table, early; the guessing game reads `read_line &mut line` and `cmp &secret`), the appendix *Precedence* (spacing, the new traps), *By Example* (functions, precedence), the guide, the cheat sheet, `FMT.md`, `DECISIONS.md` ("The rulings of 2026-12-02"). The crate's own Rust has its range bounds with operators isolated, so its round trip stays exact. New tests in `tests/precedence.rs`. 441 tests.
+
+## 0.11.0 — 2026-12-01  (`hrs_proc_macro` 0.2.4, now on `harsh-lang` 0.11; `hrs_std` 0.1.5, Harshlings 0.1.10, the Jupyter kernel 0.1.3 and the VS Code extension 0.1.6, unchanged)
+
+0.10.0 was handed over and never published: its changes are here, with the rulings of 1 December.
+
+CarLab's issues, the rules applied recursively, and the layout of brackets. **Breaking**, with no grace period: two forms that 0.9 read are refused, and `hrs fmt` fixes the one that is layout.
+
+**Breaking:**
+
+- **`else` stands under its `if`.** `hrs check` and `hrs build` refuse it anywhere else (the brace languages' habit, `else` where the `if`'s line begins, was read until now):
+
+  ```text
+  error: `else` goes under its `if`, at column 12 (here column 4): `let x =` / `if c:` on its own line, or `let x = if c:` with `else:` under the `if`; `hrs fmt` moves it
+  ```
+
+  `hrs fmt` reads the old placement and rewrites it; run it once over a project.
+- **A literal inside an array or a tuple is isolated**, the last item too: `[ A, (P\ x = 1, y = 2) ]`. The bracket's commas and the literal's are two kinds, and only the parens tell them apart. Unisolated, it is a syntax error for every tool, `hrs fmt` included -- which items you meant is yours to write:
+
+  ```text
+  error: a literal inside an array or a tuple is isolated: `(P\ …)` -- the bracket's commas and the literal's are two kinds, and only the parens tell them apart; which items you meant is yours to write
+  ```
+- **A bare `return` or `break` returns nothing**: a deeper line after it is a syntax error for every tool, `hrs fmt` included (which was meant is the writer's):
+
+  ```text
+  error: `return` alone returns nothing, so the indented line after it has no meaning: write `return value` on one line to return a value, or put the line at the `return`'s level
+  ```
+- **A range's bound that is a call is isolated, whatever the range starts with**: `x..h a`, `x..(split n) 2`, `..h a`, and inside an index, are refused like `0..half 6` -- "a range's bound that is a call is isolated: `x..(h ..)`, as an argument is". (0.9 accepted `x..h a` as `x..h(a)`.)
+- The distribution crates (`hrs_proc_macro` 0.2.4, the runner `hrs` builds) require `harsh-lang` 0.11.
+
+**The language:**
+
+- **Parentheses only group** (the user's ruling, 2026-12-01): `(a)` is `a`, and an argument that starts with a group and goes on is one atom, every token kept. Until now the argument was taken for a group from its first `(`, and writing the call dropped the wrong tokens, silently when the result compiled: `g (a)..(b)` was `g(a)..b` (now `g(a..b)`), `g (1)..n` was `g(1)..n`, `g (v)[0]` was `g(v)[0]`, `g (add 10)$` was `g(add(10))()`, `take (1)..(split n) 2` was `take(1)..(split(n), 2)`. The refusal of `show (f src).0` (2026-10-06), which guarded this bug, is lifted: it is `show(f(src).0)`.
+
+- **`return` and `break` take a literal bare**, as `=` does: `return P\ x = 1, y = 2`, `break P\ x = 3`. The converter wrote a literal after them as braces (CarLab's C2).
+- **An empty item body is `\ ()`**: `struct S\ ()`, `impl<T> Marker for T\ ()`, `mod inner\ ()` (Rust's `{}`); a bare `struct S` stays a unit struct and a bare `mod m` a module file.
+- **An empty literal is `P\ ()`**, in an expression and in a pattern: `let e = Empty\ ()`, `Empty\ () => ..` (Rust's `Empty {}`). `match v\ () =>` is still the arms opener and the unit pattern.
+- **A range's bound that is not an atom is isolated**, at either end: `&v[(a <- len$)..]`, `0..(half 6)`. Written `0..half 6`, the error now names the form: "a range's bound that is a call is isolated: `0..(half ..)`, as an argument is" (it said "a literal cannot be applied").
+- **A call on a value**: a block-bodied group that is called keeps its parens, `(||:` … `)$` is `(|| { .. })()` and `(|x|:` … `) 4` is `(|x| { .. })(4)` -- 0.9 wrote `|| { .. } ()`, which calls nothing. `hrs-from` writes `(f)(4, 5)` as `(f) 4 5` (it wrote `(f)( 4, 5 )`, a tuple) and `adder(2)(3)` as `(adder 2) 3`.
+- **The generated Rust has no parentheses rustc calls unused** (79 `unused_parens` warnings over the corpus, now none), and Rust -> Harsh -> Rust comes back exactly; since 1 December, no redundant parentheses at all (below).
+
+**The layout (`hrs fmt`, `hrs-from`)** -- every rule holds wherever its construct stands, nested in another; checked on ten programs nesting every shape:
+
+- A block value after `=` or `=>` starts its own line, one unit in. After `return` or `break` the value stays on their line (2026-12-01): a chain's arrows under its first arrow, or one unit past a long receiver; a literal's fields one unit past its name; a block value's body relative to its own header. An inline `if c: a else: b` too long goes on two lines, `else` under `if`; still too long, the block form.
+- **Isolation parens belong to their argument**: a `(` never ends a line after its callee; a long argument sends its `(` down with it. A multi-line argument's `)` ends its last line -- a literal's last field, a closure's body -- and a block inside a group has its body one unit past its own header (`|x|`, `move ||`).
+- **Tuples and arrays** have a space inside, `( 1, "a" )`, `[ 1, 2, 3 ]`; a long one goes one item per line, the opener with the first, the closer ending the last. A **`use` group** is a path, `use std.io.( self, Write )`, folded under its first dot when long. (This replaces the leading-comma layout of 2026-10-16.)
+- **A long call puts every argument beneath it**, one unit in, the first too; a template string counts as a long argument from half the width. An isolated literal too long goes one field per line; an arm's value too long goes to a fresh line.
+- A closure whose body is a literal stays on its call's line, `<- map (|c| Dtc\`; a chain inside an argument or a closure follows the chain rule where it stands.
+- **`hrs fmt --diff`** shows each change; `hrs fmt` never stops to ask. A file with an error is printed as `hrs` prints it, left as written, and makes `hrs fmt` exit 1.
+- `hrs-from` writes all of this natively: `else` under a mid-line `if`, a literal after `return`, the last literal in brackets isolated.
+- **No unnecessary parentheses either way of the round trip** (2026-12-01): `hrs-from` writes only the parentheses Harsh needs, `h a..b`, `g v[0]`, `g (f s).0`, `g (add 10)$`, `take 1..(split n) 2`, `x..((split n) 2)`; `hrs` drops a group around one name or literal, around any postfix chain (`(f x) + 1` is `f(x) + 1`, `(r <- v) > 50.0` is `r.v > 50.0`; `(self.f)(x)` keeps them), and a struct literal's when it is a receiver (`Counter { count: 0 }.skip(1)`), except in an `if`, `while`, `match` or `for` head. Inside a macro's arguments only a range bound's go. Rust with redundant parentheses comes back from the round trip without them.
+- **rustfmt lays out `export/src`** (2026-12-01): `hrs` owns the tokens, rustfmt the whitespace; each changed file goes through rustfmt, all at once, `use` and `mod` order kept, and the source map is carried over token for token, so rustc's messages still land on the Harsh line. No rustfmt, or a file it refuses, keeps `hrs`'s layout; `HRS_NO_RUSTFMT` turns it off.
+
+**Fixed:**
+
+- `hrs-from`: a literal over lines followed by a chain is written on one line, `(Counter\ count = 0) <- skip 1` (it was `count = 0)    <- skip 1)`); a control block's empty body is `()` (`if a {} else if b {..}` was `if a { } else if b:`, refused); a negative stays tight, `g (-1)` (it was `g (- 1)`); an open range keeps its parens as an argument, `view (1..) (1..)`.
+
+- An inline literal argument before a multi-line one lost the call inside its last field (0.9.0 too).
+- A closure block spanning lines inside a multi-line struct literal converts to `(|&x|:` / body (it came out in braces, refused).
+- `unit$` among a call's arguments ended the call for the formatter, so a long `println!` holding one stayed on its line.
+- An empty item keeps the blank line after it in `hrs-from`'s output.
+
+**Taught in:** the guide (*Layout style*, *Breaking long lines*, *Building a struct*, *What is and is not an atom*, the commands), the Book's chapter 3 (the `if` value; a range bound that is a call, run), `FMT.md` and `DECISIONS.md`; about 160 corpus files and their pages are formatted to the new layout. 431 tests.
+
 ## 0.9.0 — 2026-10-14  (`hrs_proc_macro` 0.2.2, now on `harsh-lang` 0.9; Harshlings 0.1.10; `hrs_std` 0.1.5, the Jupyter kernel 0.1.3 and the VS Code extension 0.1.6, unchanged)
 
 **Breaking: the Rust project is `export/`.** A Harsh project has no `target/` at its root any more. Each build writes the whole project as Rust to `export/`, and cargo builds it there. A project made by an earlier `hrs` is refused with a message until `hrs migrate` moves it, once. `cargo leptos` found the old layout wanting: it looked for a `.gitignore` beside the Rust in `target/src/`.

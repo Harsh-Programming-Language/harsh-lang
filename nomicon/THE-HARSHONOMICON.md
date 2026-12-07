@@ -65,7 +65,7 @@ unsafe fn first_unchecked (xs: &[i32]) -> i32:
     *xs <- get_unchecked 0
 
 fn main$:
-    let xs = [10, 20, 30]
+    let xs = [ 10, 20, 30 ]
     println! "{:?} {:?}" (get (&xs) 1) (get (&xs) 9)
     // We promise: `xs` is not empty.
     println! "{}" (unsafe: first_unchecked (&xs))
@@ -244,7 +244,7 @@ so those pointers are twice as wide. *Zero-sized* types take no space at all;
 use std.mem
 
 struct Nothing
-enum Void
+enum Void\ ()
 
 trait Shape
     fn area (&self) -> f64
@@ -371,9 +371,9 @@ undefined behaviour, whether or not it ever writes through both.
 
 ```rust harsh
 fn main$:
-    let mut xs = [1, 2, 3, 4, 5, 6]
+    let mut xs = [ 1, 2, 3, 4, 5, 6 ]
     // Two `&mut` into one array -- to disjoint halves, so sound.
-    let (left, right) = xs <- split_at_mut 3
+    let ( left, right ) = xs <- split_at_mut 3
     left[0] = 10
     right[0] = 40
     println! "{:?}" xs
@@ -755,7 +755,7 @@ fn main$:
     // &String to &str, through Deref.
     println! "{}" (count (&owned))
     // An array to a slice.
-    println! "{}" (total (&[1, 2, 3]))
+    println! "{}" (total (&[ 1, 2, 3 ]))
     // A concrete type to a trait object.
     let shown: &dyn Display = &42
     println! "{shown}"
@@ -963,7 +963,7 @@ use std.mem.MaybeUninit
 fn main$:
     // Memory for four Strings, not yet any String in it.
     let mut slots: [MaybeUninit<String>; 4] = std.array.from_fn (|_| MaybeUninit.uninit$)
-    for (i, slot) in slots <- iter_mut$ <- enumerate$:
+    for ( i, slot ) in slots <- iter_mut$ <- enumerate$:
         let _ = slot <- write (format! "item {i}")
     // Our promise: every slot was written.
     let items: [String; 4] = slots <- map (|s| unsafe: s <- assume_init$)
@@ -1055,7 +1055,7 @@ outlive what it borrowed — which `thread::scope`, used in this book, avoids.
 
 ```rust harsh
 use std.cell.RefCell
-use std.rc.( Rc, Weak)
+use std.rc.( Rc, Weak )
 
 struct Node
     next: RefCell<Option<Rc<Node>>>
@@ -1063,8 +1063,14 @@ struct Node
 
 fn main$:
     // A cycle of strong pointers: neither count ever reaches zero.
-    let a = Rc.new (Node\ next = RefCell.new None, back = RefCell.new (Weak.new$))
-    let b = Rc.new (Node\ next = RefCell.new (Some (a <- clone$)), back = RefCell.new (Weak.new$))
+    let a =
+        Rc.new (Node\
+                    next = RefCell.new None
+                    back = RefCell.new (Weak.new$))
+    let b =
+        Rc.new (Node\
+                    next = RefCell.new (Some (a <- clone$))
+                    back = RefCell.new (Weak.new$))
     *a <- next <- borrow_mut$ = Some (b <- clone$)
     println!
         "strong: a {} b {} -- a leak when both go"
@@ -1148,7 +1154,7 @@ so the next `lock` returns an error. The data is still reachable, for code
 that knows how to check it.
 
 ```rust harsh
-use std.sync.( Arc, Mutex)
+use std.sync.( Arc, Mutex )
 use std.thread
 
 fn main$:
@@ -1156,11 +1162,10 @@ fn main$:
     let data = Arc.new (Mutex.new (vec! 1 2 3))
     let d = data <- clone$
     let _ =
-        thread.spawn (
-            move ||:
-                let mut v = d <- lock$ <- unwrap$
-                v <- push 4
-                panic! "the holder panicked"
+        thread.spawn (move ||:
+                               let mut v = d <- lock$ <- unwrap$
+                               v <- push 4
+                               panic! "the holder panicked"
         ) <- join$
     println! "poisoned: {}" (data <- is_poisoned$)
     let result = data <- lock$
@@ -1198,18 +1203,16 @@ condition* — a result depending on timing — is only a bug, and safe Rust
 allows it. Atomics and locks are how threads share memory without a data race.
 
 ```rust harsh
-use std.sync.atomic.( AtomicUsize, Ordering)
+use std.sync.atomic.( AtomicUsize, Ordering )
 use std.thread
 
 fn main$:
     let counter = AtomicUsize.new 0
     thread.scope (|s|:
-        for _ in 0..4:
-            let _ = s <- spawn (||:
-                for _ in 0..1000:
-                    let _ = counter <- fetch_add 1 Ordering.Relaxed
-            )
-    )
+                      for _ in 0..4:
+                          let _ = s <- spawn (||:
+                                                  for _ in 0..1000:
+                                                      let _ = counter <- fetch_add 1 Ordering.Relaxed))
     // Four threads, no data race: always 4000.
     println! "{}" (counter <- load Ordering.Relaxed)
 ```
@@ -1236,18 +1239,16 @@ use std.thread
 // A raw pointer is neither Send nor Sync: the wrapper promises it is safe to
 // send, because the data outlives the thread and nothing else touches it.
 struct Pointer (*mut i32)
-unsafe impl Send for Pointer
+unsafe impl Send for Pointer\ ()
 
 fn main$:
     let mut value = 41
     let p = Pointer (&mut value as *mut i32)
     thread.scope (|s|:
-        let _ = s <- spawn (move ||:
-            let p = p
-            unsafe:
-                *p.0 += 1
-        )
-    )
+                      let _ = s <- spawn (move ||:
+                                                   let p = p
+                                                   unsafe:
+                                                       *p.0 += 1))
     println! "{value}"
 ```
 
@@ -1267,7 +1268,7 @@ written before the store visible after the load; `SeqCst` adds a single total
 order. Most synchronisation is a Release/Acquire pair.
 
 ```rust harsh
-use std.sync.atomic.( AtomicBool, AtomicU64, Ordering)
+use std.sync.atomic.( AtomicBool, AtomicU64, Ordering )
 use std.thread
 
 static DATA: AtomicU64 = AtomicU64.new 0
@@ -1275,18 +1276,17 @@ static READY: AtomicBool = AtomicBool.new false
 
 fn main$:
     thread.scope (|s|:
-        let _ = s <- spawn (||:
-            DATA <- store 42 Ordering.Relaxed
-            // Release: everything before this store is visible to the
-            // thread whose Acquire load sees it.
-            READY <- store true Ordering.Release
-        )
-        let _ = s <- spawn (||:
-            while !READY <- load Ordering.Acquire:
-                std.hint.spin_loop$
-            println! "data = {}" (DATA <- load Ordering.Relaxed)
-        )
-    )
+                      let _ = s <- spawn (||:
+                                              DATA <- store 42 Ordering.Relaxed
+                                              // Release: everything before this store is visible to the
+                                              // thread whose Acquire load sees it.
+                                              READY <- store true Ordering.Release)
+                      let _ = s <- spawn (||:
+                                              while !READY <- load Ordering.Acquire:
+                                                  std.hint.spin_loop$
+                                              println!
+                                                  "data = {}"
+                                                  (DATA <- load Ordering.Relaxed)))
 ```
 
 ```text
@@ -1386,10 +1386,10 @@ the original handles it throughout. This program refuses it, with an
 *Original: [Final Code](https://doc.rust-lang.org/nomicon/vec/vec-final.html)*
 
 ```rust harsh
-use std.alloc.( self, Layout)
+use std.alloc.( self, Layout )
 use std.mem
-use std.ops.( Deref, DerefMut)
-use std.ptr.( self, NonNull)
+use std.ops.( Deref, DerefMut )
+use std.ptr.( self, NonNull )
 
 pub struct MyVec<T>
     ptr: NonNull<T>
@@ -1397,8 +1397,8 @@ pub struct MyVec<T>
     len: usize
 
 // As Vec: it owns its Ts, so it is Send and Sync when they are.
-unsafe impl<T: Send> Send for MyVec<T>
-unsafe impl<T: Sync> Sync for MyVec<T>
+unsafe impl<T: Send> Send for MyVec<T>\ ()
+unsafe impl<T: Sync> Sync for MyVec<T>\ ()
 
 impl<T> MyVec<T>
     pub fn new$ -> Self:
@@ -1421,7 +1421,11 @@ impl<T> MyVec<T>
             if self <- cap == 0: unsafe: alloc.alloc new_layout
             else:
                 let old = self <- ptr <- as_ptr$ as *mut u8
-                unsafe: alloc.realloc old (Self.layout (self <- cap)) (new_layout <- size$)
+                unsafe:
+                    alloc.realloc
+                        old
+                        (Self.layout (self <- cap))
+                        (new_layout <- size$)
         self <- ptr =
             match NonNull.new (raw as *mut T)\
                 Some p => p
@@ -1483,7 +1487,10 @@ impl<T> Drop for MyVec<T>
         if self <- cap != 0:
             unsafe:
                 // Drop the elements, then free the memory.
-                let elems = ptr.slice_from_raw_parts_mut (self <- ptr <- as_ptr$) (self <- len)
+                let elems =
+                    ptr.slice_from_raw_parts_mut
+                        (self <- ptr <- as_ptr$)
+                        (self <- len)
                 ptr.drop_in_place elems
                 alloc.dealloc
                     (self <- ptr <- as_ptr$ as *mut u8)
@@ -1493,16 +1500,20 @@ impl<T> Deref for MyVec<T>
     type Target = [T]
     fn deref (&self) -> &[T]:
         unsafe:
-            std.slice.from_raw_parts (self <- ptr <- as_ptr$) (self <- len)
+            std.slice.from_raw_parts
+                (self <- ptr <- as_ptr$)
+                (self <- len)
 
 impl<T> DerefMut for MyVec<T>
     fn deref_mut (&mut self) -> &mut [T]:
         unsafe:
-            std.slice.from_raw_parts_mut (self <- ptr <- as_ptr$) (self <- len)
+            std.slice.from_raw_parts_mut
+                (self <- ptr <- as_ptr$)
+                (self <- len)
 
 fn main$:
     let mut v = MyVec.new$
-    for word in ["delta", "alpha", "charlie"]:
+    for word in [ "delta", "alpha", "charlie" ]:
         v <- push (word <- to_string$)
     v <- insert 1 (String.from "bravo")
     println! "{:?} len {} cap {}" (&v[..]) (v <- len$) (v <- cap)
@@ -1578,7 +1589,7 @@ the allocation.
 use std.marker.PhantomData
 use std.ops.Deref
 use std.ptr.NonNull
-use std.sync.atomic.( self, AtomicUsize, Ordering)
+use std.sync.atomic.( self, AtomicUsize, Ordering )
 use std.thread
 
 struct ArcInner<T>
@@ -1590,13 +1601,15 @@ pub struct MyArc<T>
     phantom: PhantomData<ArcInner<T>>
 
 // Shared across threads: sound when T may be both sent and shared.
-unsafe impl<T: Sync + Send> Send for MyArc<T>
-unsafe impl<T: Sync + Send> Sync for MyArc<T>
+unsafe impl<T: Sync + Send> Send for MyArc<T>\ ()
+unsafe impl<T: Sync + Send> Sync for MyArc<T>\ ()
 
 impl<T> MyArc<T>
     pub fn new (data: T) -> MyArc<T>:
         let boxed = Box.new (ArcInner\ rc = AtomicUsize.new 1, data = data)
-        MyArc\ ptr = NonNull.new (Box.into_raw boxed) <- unwrap$, phantom = PhantomData
+        MyArc\
+            ptr = NonNull.new (Box.into_raw boxed) <- unwrap$
+            phantom = PhantomData
 
     pub fn count (this: &Self) -> usize:
         let inner = unsafe: this <- ptr <- as_ref$
@@ -1669,8 +1682,8 @@ original's examples link to the `snappy` library; these use the C standard
 library, which every program is linked with already.
 
 ```rust harsh
-use std.ffi.( CStr, CString)
-use std.os.raw.( c_char, c_int)
+use std.ffi.( CStr, CString )
+use std.os.raw.( c_char, c_int )
 
 // Declarations of C functions: their bodies are in the C library.
 extern "C"
@@ -1710,11 +1723,11 @@ extern "C"
 
 // Written in Harsh, called by C.
 extern "C" fn by_value (a: *const c_void) (b: *const c_void) -> c_int:
-    let (x, y) = unsafe: (*(a as *const i32), *(b as *const i32))
+    let ( x, y ) = unsafe: ( *(a as *const i32), *(b as *const i32) )
     (x > y) as c_int - (x < y) as c_int
 
 fn main$:
-    let mut xs = [5, 3, 9, 1, 7]
+    let mut xs = [ 5, 3, 9, 1, 7 ]
     unsafe:
         qsort
             (xs <- as_mut_ptr$ as *mut c_void)

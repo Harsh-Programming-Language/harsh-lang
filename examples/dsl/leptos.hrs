@@ -2,7 +2,7 @@ use leptos.prelude.*
 
 #[component]
 fn Counter initial: i32 -> impl IntoView:
-    let (count, set_count) = signal initial
+    let ( count, set_count ) = signal initial
     let double = move || count <- get$ * 2
     view! {
         <button

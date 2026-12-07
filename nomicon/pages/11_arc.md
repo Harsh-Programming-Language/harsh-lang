@@ -50,7 +50,7 @@ the allocation.
 use std.marker.PhantomData
 use std.ops.Deref
 use std.ptr.NonNull
-use std.sync.atomic.( self, AtomicUsize, Ordering)
+use std.sync.atomic.( self, AtomicUsize, Ordering )
 use std.thread
 
 struct ArcInner<T>
@@ -62,13 +62,15 @@ pub struct MyArc<T>
     phantom: PhantomData<ArcInner<T>>
 
 // Shared across threads: sound when T may be both sent and shared.
-unsafe impl<T: Sync + Send> Send for MyArc<T>
-unsafe impl<T: Sync + Send> Sync for MyArc<T>
+unsafe impl<T: Sync + Send> Send for MyArc<T>\ ()
+unsafe impl<T: Sync + Send> Sync for MyArc<T>\ ()
 
 impl<T> MyArc<T>
     pub fn new (data: T) -> MyArc<T>:
         let boxed = Box.new (ArcInner\ rc = AtomicUsize.new 1, data = data)
-        MyArc\ ptr = NonNull.new (Box.into_raw boxed) <- unwrap$, phantom = PhantomData
+        MyArc\
+            ptr = NonNull.new (Box.into_raw boxed) <- unwrap$
+            phantom = PhantomData
 
     pub fn count (this: &Self) -> usize:
         let inner = unsafe: this <- ptr <- as_ref$

@@ -194,7 +194,10 @@ pre.code:hover .copy,.copy:focus-visible{opacity:1}
         <span class="t">Size</span>\
             w <span class="p">=</span> <span class="num">3.0</span>
             h <span class="p">=</span> <span class="num">4.0</span>
-    <span class="k">let</span> shapes <span class="p">=</span> <span class="p">[</span><span class="t">Shape</span><span class="p">.</span><span class="t">Empty</span><span class="p">,</span> <span class="p">(</span><span class="t">Shape</span><span class="p">.</span><span class="t">Circle</span> <span class="num">1.0</span><span class="p">)</span><span class="p">,</span> <span class="p">(</span><span class="t">Shape</span><span class="p">.</span><span class="t">Rect</span>\ w <span class="p">=</span> <span class="num">2.0</span><span class="p">,</span> h <span class="p">=</span> <span class="num">3.0</span><span class="p">)</span><span class="p">]</span>
+    <span class="k">let</span> shapes <span class="p">=</span>
+        <span class="p">[</span> <span class="t">Shape</span><span class="p">.</span><span class="t">Empty</span><span class="p">,</span>
+          <span class="p">(</span><span class="t">Shape</span><span class="p">.</span><span class="t">Circle</span> <span class="num">1.0</span><span class="p">)</span><span class="p">,</span>
+          <span class="p">(</span><span class="t">Shape</span><span class="p">.</span><span class="t">Rect</span>\ w <span class="p">=</span> <span class="num">2.0</span><span class="p">,</span> h <span class="p">=</span> <span class="num">3.0</span><span class="p">)</span> <span class="p">]</span>
 
     <span class="k">let</span> total<span class="p">:</span> f64 <span class="p">=</span>                 <span class="com">// a chain of three or more links: vertical</span>
         shapes <span class="op">&lt;-</span> iter<span class="defer">$</span>
@@ -208,7 +211,7 @@ pre.code:hover .copy,.copy:focus-visible{opacity:1}
 
     <span class="k">let</span> kind <span class="p">=</span> <span class="k">if</span> n <span class="p">&gt;</span> <span class="num">4</span><span class="p">:</span> <span class="str">"big"</span> <span class="k">else</span><span class="p">:</span> <span class="str">"small"</span>     <span class="com">// inline blocks</span>
     <span class="k">let</span> <span class="k">mut</span> counts <span class="p">=</span> <span class="t">HashMap</span><span class="p">.</span>new<span class="defer">$</span>
-    <span class="k">for</span> w <span class="k">in</span> <span class="p">[</span><span class="str">"a"</span><span class="p">,</span> <span class="str">"b"</span><span class="p">,</span> <span class="str">"a"</span><span class="p">]</span><span class="p">:</span>
+    <span class="k">for</span> w <span class="k">in</span> <span class="p">[</span> <span class="str">"a"</span><span class="p">,</span> <span class="str">"b"</span><span class="p">,</span> <span class="str">"a"</span> <span class="p">]</span><span class="p">:</span>
         <span class="p">*</span>counts <span class="op">&lt;-</span> entry w <span class="op">&lt;-</span> or_insert <span class="num">0</span> <span class="op">+=</span> <span class="num">1</span>
 
     <span class="k">let</span> z <span class="p">=</span> <span class="k">do</span><span class="p">:</span>                      <span class="com">// a bare block as a value</span>

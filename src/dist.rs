@@ -7,7 +7,7 @@
 pub const FILES: &[(&str, &str)] = &[
     ("hrs_std/Cargo.toml", r########"[package]
 name = "hrs_std"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 authors = ["Bahiminin Benoit Dah"]
 license = "MPL-2.0"
@@ -15,7 +15,7 @@ description = "Harsh's standard library: Julia-style matrices and vectors, with 
 repository = "https://gitlab.com/bahiminin.benoit.dah.opensource/harsh-lang"
 keywords = ["harsh", "matrix", "linear-algebra", "julia"]
 categories = ["mathematics", "science"]
-rust-version = "1.75"
+rust-version = "1.85"
 readme = "README.md"
 
 [dependencies]
@@ -1814,7 +1814,7 @@ mod tests {
 "########),
     ("hrs_proc_macro/Cargo.toml", r########"[package]
 name = "hrs_proc_macro"
-version = "0.2.2"
+version = "0.2.11"
 edition = "2021"
 authors = ["Bahiminin Benoit Dah"]
 license = "MPL-2.0"
@@ -1822,14 +1822,14 @@ description = "The runtime of Harsh's own procedural macros: the token stream a 
 repository = "https://gitlab.com/bahiminin.benoit.dah.opensource/harsh-lang"
 keywords = ["harsh", "macro", "proc-macro", "transpiler"]
 categories = ["development-tools::procedural-macro-helpers"]
-rust-version = "1.75"
+rust-version = "1.85"
 readme = "README.md"
 
 [dependencies]
 # The transpiler's own lexer: one grammar for Harsh, never a second parser
 # (the user's ruling, 2026-09-24). Without default features it has no
 # dependencies. `path` for the tree; `version` for crates.io.
-harsh-lang = { version = "0.9", path = "..", default-features = false }
+harsh-lang = { version = "1.0.0-rc.4", path = "..", default-features = false }
 "########),
     ("hrs_proc_macro/README.md", r########"# hrs_proc_macro
 
@@ -3169,7 +3169,7 @@ mod tests {
 "########),
     ("hrs_quote/Cargo.toml", r########"[package]
 name = "hrs_quote"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["Bahiminin Benoit Dah"]
 license = "MPL-2.0"
@@ -3177,7 +3177,7 @@ description = "Harsh's `quote`: build a token stream from a template written in 
 repository = "https://gitlab.com/bahiminin.benoit.dah.opensource/harsh-lang"
 keywords = ["harsh", "macro", "quote", "proc-macro"]
 categories = ["development-tools::procedural-macro-helpers"]
-rust-version = "1.75"
+rust-version = "1.85"
 readme = "README.md"
 
 [dependencies]
@@ -3891,7 +3891,7 @@ mod tests {
 "########),
     ("hrs_syn/Cargo.toml", r########"[package]
 name = "hrs_syn"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["Bahiminin Benoit Dah"]
 license = "MPL-2.0"
@@ -3899,7 +3899,7 @@ description = "Harsh's `syn`: parse a Harsh item -- a struct, an enum, a union -
 repository = "https://gitlab.com/bahiminin.benoit.dah.opensource/harsh-lang"
 keywords = ["harsh", "macro", "syn", "proc-macro", "parser"]
 categories = ["development-tools::procedural-macro-helpers"]
-rust-version = "1.75"
+rust-version = "1.85"
 readme = "README.md"
 
 [dependencies]

@@ -2,22 +2,51 @@
 
 Sizing is relative: XS, S, M, L. "Blocked by" matters more than the estimate.
 
-## First: waiting on the user's ruling
+## First: Harsh's colours on GitLab and GitHub
 
-- **`take (1)..(split n) 2`.** It becomes `take(1)..(split(n), 2)`, Rust that
-  does not compile (also in 0.8.0). Application binds tighter than `..`
-  (`hrs-from` writes `f(x)..g(y)` as `f x..g y`, `min(a - b)..` as
-  `min (a - b)..`), so by that rule it would be `take(1)..(split(n))(2)`,
-  as `x..(split n) 2` is `x..(split(n))(2)`: the pseudo-tuple follows no
-  rule. Written `take (1..(split n)) 2` or `take 1..(split n) 2`, it is
-  right. Recommended (2026-10-13): keep the precedence and make this case
-  follow it; reading `(x)..(y)` as one range would give `f (x)..(y)` a
-  meaning `f x..y` does not have.
-- **`a[i, j]` beside `a[(i, j)]`** (audit item D): built without his ruling;
-  both give `a[(i, j)]`. `a[i, j]` is Julia's, which `hrs_std` follows; Rust
-  has only `a[(i, j)]`, and `hrs-from` writes that. Recommended: keep both,
-  `a[i, j]` the form the books teach.
-- **`&a[range, range]` as a matrix view** (his, 2026-09-27: reviewed last).
+**The user's next step (2026-10-18).** Today GitHub and GitLab colour Harsh
+only where a Markdown fence says `rust harsh` (Rust's colours; `<-`, `$`,
+`~`, `\` and holes uncoloured), and show `.hrs` files as plain text. The
+whole path, with who does each step:
+
+*GitLab, through Rouge*
+1. Done: the lexer, its spec, demo and visual sample (`editors/rouge-harsh/`),
+   Rouge's suite passing (2026-10-13).
+2. His: Ruby and Bundler on his Mac (`brew install ruby`, `gem install bundler`).
+3. His: fork `rouge-ruby/rouge`, clone it.
+4. His: copy the four files to the same paths (Claude gives the commands).
+5. His: `` - Harsh (`harsh`) `` in `docs/Languages.md`, alphabetical.
+6. His: `bundle install`, `bundle exec rake`; a failure comes back to Claude.
+7. His: commit, push, open "Add Harsh lexer", linking harsh-lang.com
+   (Claude drafts the description).
+8. Rouge's maintainers review; Claude makes requested changes, he pushes them.
+9. Rouge merges and releases; GitLab.com takes that release: `.hrs` files
+   coloured as Harsh (self-hosted GitLab when upgraded).
+10. His decision, then Claude's work: the Markdown fence once GitLab knows
+    `harsh` (a plain `harsh` fence loses all colour on GitHub until Linguist
+    knows it); the books, docs, build scripts and the site's highlighter
+    follow; released as usual.
+
+*GitHub, through Linguist*
+11. Usage: about 2,000 public `.hrs` files in the last year, across many
+    repositories, forks excluded; he checks `path:*.hrs NOT is:fork` now and
+    then.
+12. Then: Claude prepares the TextMate grammar as its own repository (he
+    creates and pushes it) and picks samples; he chooses the colour (draft
+    `#6fb3d2`), forks `github-linguist/linguist`, runs its scripts (Claude
+    gives the commands; the entry is drafted in `editors/linguist/README.md`)
+    and opens the pull request (Claude drafts it); Linguist's maintainers
+    merge, GitHub deploys.
+
+*Meanwhile, optional (his decision):* `.gitattributes` with
+`*.hrs linguist-language=Rust` and `*.hrs gitlab-language=rust` colours
+`.hrs` files as Rust now; on GitHub it also counts them as Rust in the
+language bar.
+
+## Then: waiting on the user's ruling
+
+- **`&a[range, range]` as a matrix view** (his, 2026-09-27: reviewed last;
+  not breaking whenever it is built, since rustc refuses the form today).
   An error since 0.1.37; `a <- view (0..2) (..)` borrows a part,
   `a <- slice …` copies one. To decide once he has used matrices: whether the
   index form comes back, only if a sound way is found, and a clearer message
@@ -27,9 +56,114 @@ Sizing is relative: XS, S, M, L. "Blocked by" matters more than the estimate.
   `a.slice(r, c)`, a copy: Julia's own split between `a[1:2, :]` and
   `@view`, told from the syntax alone (a range in a comma index).
 
-## Where things stand (2026-10-14)
+## Whenever a release must break code (the user, 2026-11-29)
 
-0.9.0 is the release in hand, a breaking one: the Rust project is `export/` at a project's root -- `src/` transpiled, the rest mirrored, cargo's `target/` inside -- with `hrs`'s own files in `.hrs/`, `hrs -c <cmd>` for cargo there, and one `export/` for a whole workspace (the user's design, `DECISIONS.md`). Projects move with `hrs migrate`. 0.8.5 pinned the converter's attribute form by a test; 0.8.4 brought the user's ruling on a multi-line literal argument's layout, `hrs` at a workspace's root and a Rouge lexer; 0.8.3 was documentation only. The website is
+**0.10.0, published as 0.11.0 (the user, 2026-11-30): no grace period.** The old `else:` placement and a
+literal unisolated in an array or a tuple are refused at once. Tools keep
+their concerns apart: `hrs check` and `hrs build` judge the code; `hrs fmt`
+fixes layout -- it rewrites the old `else:` -- and never chooses a meaning,
+so the unisolated literal is an error it reports, for the author to settle.
+`hrs fmt --check` and `hrs fmt --diff` show what it would change.
+
+
+A lot of Harsh is already out there (CarLab, ShopBill, BenView, vidl, the
+website, the books, Harshlings), so a breaking change is planned, not just
+shipped. The user's direction: rely on `hrs fmt` to fix the code. The
+recommendation, applied to every release that bumps the middle number:
+
+1. **Avoid the break first.** If the transpiler can keep reading the old form
+   without ambiguity, it does, and only the formatter's layout changes: no
+   break, a last-number release. The user's ruling on `else:` (2026-11-29)
+   goes this way: `hrs fmt` writes `else:` under its `if`, the transpiler
+   still reads an `else:` where the `if`'s line begins.
+2. **No break without its fix.** A breaking release ships only when a tool
+   rewrites the old code by itself: `hrs fmt` for layout, `hrs migrate` for
+   anything else (manifests, folders). `hrs` refusing an old form names the
+   new form and the command that rewrites it.
+3. **Warn one release ahead.** Where it can, the release before accepts the
+   old form with a warning naming the new form and `hrs fmt`; the breaking
+   release then refuses it.
+4. **Batch the breaks.** Breaking changes wait in this section and ship
+   together in one planned release, not one per release.
+5. **Run it on the known projects first.** Before release, `hrs fmt` and
+   `hrs migrate` over every known project (never Harshlings' `exercises/`),
+   then their builds and tests; a project that needs a hand edit means the
+   fix is incomplete.
+6. **Say it plainly.** The changelog's entry opens with a *Breaking* list --
+   each change, before and after, and the one command that fixes it --
+   and `RELEASE.md` repeats the command.
+
+Waiting for a breaking release: nothing -- 0.11.0 took both items.
+
+## Where things stand (2026-12-05)
+
+1.0.0-rc.4 follows 1.0.0-rc.3 with the fixes from its review: the
+converter keeps every trailing comma a macro can see, versions are read by
+Cargo's own parser, and `hrs new` checks names as `cargo new` does.
+
+1.0.0-rc.3 follows 1.0.0-rc.2 with the fixes from its review: dependency
+requirements read with Cargo's rules, stricter command lines, the Playground
+rewrite, and the round trip type-checked as projects.
+
+1.0.0-rc.2 follows 1.0.0-rc.1 with converter corrections and a rustc corpus check.
+
+1.0.0-rc.1 was built as the first release candidate
+(the user, 2026-12-06). It holds 0.10.0 to 0.14.2, which were handed over
+and never published, and is breaking against the published 0.9: a unary
+minus stands against its operand, `<<-` is reserved, manifests are read as
+TOML, the minimum Rust is 1.85 (`CHANGELOG.md`). What 1.x promises is
+`COMPATIBILITY.md`. Syntax is frozen (`DECISIONS.md`). ChatGPT's review and
+the checks on the user's Mac run on this candidate; what they find is fixed
+in rc.2, and so on, until a review finds nothing. Then 1.0.
+
+### The road to 1.0 (agreed 2026-12-05)
+
+- **0.12.1** -- done: incremental builds, arities by path, test isolation,
+  the round trip's commas, the README.
+- **0.12.2** -- done: an inner `use` beside an outer `let`, a glob through
+  a module alias (both 0.12.0 programs 0.12.1 broke), a partial bound to
+  its own `let` (a `let` partial in sibling blocks).
+- **0.13** -- done: a closure parameter as a local, re-exports, a glob
+  seeing only what it can, each Cargo target a crate, a macro's functions
+  unknown (pinned); the dead pre-0.12.2 pipe path removed; invariants over
+  the corpus (clean and incremental builds, `hrs fmt`, equivalent
+  spellings, fuzzing -- two crashes found and fixed); one release check with
+  a report; the syntax freeze and the independent review written down.
+  The second review's two leftovers were ruled on for 1.0.0-rc.1: a
+  function reached by an explicit path stays rustc's to check, and
+  `pub (in path)` is read as Rust reads it.
+- **0.14** -- done: manifests through a TOML parser (ChatGPT's finding 5
+  on 0.12.0); a unary minus stands against its operand and `<<-` is
+  reserved (the user, 2026-12-06); the minimum Rust 1.85. The general split
+  of the large modules, including extraction of the name resolver from
+  `juxt.rs`, moves to after 1.0 (the user, 2026-12-06).
+- **0.14.1, 0.14.2** -- done: the converter on raw strings and the round
+  trip gated; ChatGPT's resolver patch (closures, target modules, globs).
+- **1.0.0-rc.1** -- done: `COMPATIBILITY.md`; `pub (in path)` read as Rust
+  reads it; a pipe as a closure's whole body stays refused (the user,
+  2026-12-06).
+- **On the release candidate** (the user: these run on rc.1, not before
+  it): ChatGPT's review; on his Mac, Miri over `hrs_std`, a build and the
+  tests with Rust 1.85, `hrs-lsp` in real editor sessions, `hrs check` in
+  CarLab, ShopBill, BenView and vidl. Each finding makes the next candidate.
+  Then a quiet period, bug fixes only, while his projects run on it; then
+  1.0, with the developer book's next edition.
+
+### 0.12.0 (2026-12-03)
+
+0.12.0 is built, not yet published, a breaking release; 0.10.0 and 0.11.0
+were handed over and never published, and 0.12.0 holds them, except where
+it replaced their rules. In it: `else` stands under its `if` and a literal
+inside an array or a tuple is isolated; CarLab's issues; the layout rules
+applied recursively; parentheses only group; a bare `return` or `break`
+returns nothing and its value stays on its line; rustfmt lays out
+`export/src`; then (2026-12-02) Rust's precedence carries over and a line
+whose spacing contradicts it is refused, a range is never an atom, a tight
+prefix after a space starts an argument (`f &x`, `f -1`), `<-` is tight or
+spaced on both sides, and `hrs fmt` never adds or removes a token. His to
+run: `hrs fmt` over CarLab, ShopBill, BenView and vidl.
+
+0.9.0 is published (14 October), a breaking release: the Rust project is `export/` at a project's root -- `src/` transpiled, the rest mirrored, cargo's `target/` inside -- with `hrs`'s own files in `.hrs/`, `hrs -c <cmd>` for cargo there, and one `export/` for a whole workspace (the user's design, `DECISIONS.md`). Projects move with `hrs migrate`. 0.8.5 pinned the converter's attribute form by a test; 0.8.4 brought the user's ruling on a multi-line literal argument's layout, `hrs` at a workspace's root and a Rouge lexer; 0.8.3 was documentation only. The website is
 live at https://harsh-lang.com/. `RELEASE.md` lists every product with its
 version, and publishing each is the user's. The changelog has every
 release.
@@ -48,17 +182,8 @@ release.
   `tree-sitter-harsh` and setting `zed-harsh/extension.toml`'s `rev`; the
   registry PR.
 
-- **Harsh's own colours on GitLab**: the Rouge lexer in `editors/rouge-harsh/`
-  is ready, with its spec and samples, checked against Rouge's suite; the pull
-  request to `rouge-ruby/rouge` is his (its README has the steps). GitLab
-  follows once Rouge releases it.
-- **Harsh on GitHub (Linguist)** waits on usage: Linguist takes an extension
-  once GitHub Search indexes 2,000 files of it in a year, forks excluded and
-  spread across many repositories (its rule as of 2026-10-13; it was about
-  200 repositories when first noted). The entry is drafted in
-  `editors/linguist/README.md`. Meanwhile a repository can show its `.hrs`
-  as Rust with `*.hrs linguist-language=Rust` in `.gitattributes`.
-
+- **Harsh's own colours on GitLab and GitHub**: at the top of this roadmap,
+  every step with its owner.
 ### Next to last: a Harsh crate registry
 
 **Chosen (the user, 2026-09-27): Harsh's own registry, served as static
@@ -82,13 +207,13 @@ there. So Harsh crates live on crates.io as Rust crates with their Harsh
 alongside, and a registry of Harsh's own is a convenience for the day the
 ecosystem is large enough to want one.
 
-### Last: analytics for the website (the user, 2026-10-12)
+### Before the last: analytics for the website (the user, 2026-10-12)
 
 Add analytics to https://harsh-lang.com/ so the project can see how it is
 used: the number of visits and visitors, which pages are read (the Book, the
 guide, the Install page, the playground), where readers come from (search,
 links, the repositories), and roughly from which countries and devices.
-Placed last on the roadmap at his request: nothing above waits on it.
+Placed near the end of the roadmap at his request: nothing above waits on it.
 
 **What constrains it.** The site is static, built by CI from `site/`
 (Dioxus, written in Harsh) and served by GitHub Pages, so there is no server
@@ -121,6 +246,78 @@ in front of him and their current terms checked then:
 
 Since `harsh-lang.com` is a custom domain, the service's own setup may also
 ask for a DNS record or a site code, which is his to add.
+
+### Last: Level 1 of Harsh's Haskell features (the user, 2026-11-16)
+
+**Where it comes from.** A chat with him on how far Harsh can bring Rust
+closer to Haskell sorted Haskell's features into four levels: (1) pure syntax
+that maps to ordinary Rust; (2) features that need Harsh to understand types;
+(3) features that need runtime support or unstable Rust; (4) semantics Rust
+does not have. His ruling: Levels 2 to 4 are for a Harsh 2 or a new language,
+and are not on this roadmap. Level 1 is placed here, last, with the rulings
+it needs. Each item keeps Harsh's principles: a pure mapping, nothing of
+Harsh in the Rust, rustc the judge.
+
+**Checked against 0.9.0 (2026-11-16)**, by running each form through `hrs`.
+Every proposed spelling is refused today or gives Rust that rustc rejects, so
+none of them takes away a form that works: each item, when built, is
+**not breaking** (a last-number release). Each is taught in the Book, *By
+Example* and the guide in the same change, and its settled spelling recorded
+in `DECISIONS.md`.
+
+1. **Definitions as equations, with guards.** Harsh has no clause form, but
+   guards exist already: `match` arms take Rust's `n if n < 0 => …`. `|` is
+   taken (closures, or-patterns, bit-or), so a guard is `if`, not `|`. A
+   `fn … \` followed by arms passes through today as Rust that does not
+   compile, so the spelling is free. Patterns in the clauses tell
+   constructors from names by the program's table, never by case, and keep
+   the isolation rules for pattern arguments.
+   - *Ruling wanted, (A) or (B).* (A), recommended: the function is its own
+     `match`, with the same `\` and arms as `match x\`; several parameters
+     give juxtaposed patterns, `0 b => b`; no new token.
+     ```text
+     fn fact (n: u64) -> u64\
+         n if n < 0 => 0
+         0 => 1
+         n => n * fact (n - 1)
+     ```
+     (B), closer to Haskell: a typed header with no body, then clauses that
+     repeat the name, with `=`: `fact 0 = 1`, `fact n = n * fact (n - 1)`.
+2. **`where` after a body.** Bindings written after the body become `let`s at
+   its top. Today a `where` line at the end of a body passes through as a
+   statement and rustc refuses it; a `where` clause of bounds sits in the
+   header, before the `:`, so position tells the two apart.
+   - *Ruling wanted.* (A), recommended: a `where:` block as the body's last
+     lines, holding ordinary `let`s:
+     ```text
+     fn area (r: f64) -> f64:
+         pi * r * r
+         where:
+             let pi = 3.14
+     ```
+     (B) the bindings without `let`, `pi = 3.14`, as Haskell writes them;
+     (C) another keyword, such as `with:`, leaving `where` to bounds.
+3. **Operator sections.** *Built in 0.12.0 (the user, 2026-12-03).*
+   Parentheses only group, so a section is not `(+ 1)`; `(-1)` is `-1`, and
+   since 0.14 `(- 1)` is refused (a unary minus stands against its operand).
+   A section has its own bars, `||+ 1||` for `|x| x + 1`, `||10 -||` for
+   `|x| 10 - x` (`DECISIONS.md`, "The rulings of 2026-12-03").
+4. **Function composition.** *Built in 0.12.0 (the user, 2026-12-04).*
+   `f <<| g` (f after g), `g |>> f` (the pipes' order), `f • g` and
+   `f ∘ g`; the degree sign refused (`DECISIONS.md`, "The rulings of
+   2026-12-04"). Next, for the editors: draw `<<|` and `•` as `∘` (a VS Code
+   decoration, or a ligature font), as `===` is drawn as three bars.
+5. **do-notation for `Option` and `Result`.** `do:` already opens blocks and
+   `<-` is the method step, and Rust's `?` already does the job:
+   `let x = a <- parse.<i32>$?` works today. One do-notation for every monad
+   is Level 3.
+   - *Ruling wanted.* Recommended: drop this item.
+6. **Lazy lists as iterators.** Already there: `(1..) <- filter … <- take 5`
+   works today, the iterator adapters are lazy, and `g~` is lazy (the guide
+   calls it a generator). By the no-ghost rule, not a building item.
+   - *Ruling wanted.* Drop it, or keep it only as a teaching item: a "lazy
+     lists" page in the books built on `1..`, the adapters and `g~`.
+
 
 ## Done
 

@@ -23,7 +23,8 @@ fn main$:
     else if is_tuesday:
         println! "Tuesday is green day!"
     else if let Ok age = age:
-        if age > 30: println! "Using purple as the background color" else: println! "Using orange"
+        if age > 30: println! "Using purple as the background color"
+        else: println! "Using orange"
     else:
         println! "Using blue as the background color"
     // while let
@@ -36,18 +37,18 @@ fn main$:
 
     let v = vec! 'a' 'b' 'c'
 
-    for (index, value) in v <- iter$ <- enumerate$:
+    for ( index, value ) in v <- iter$ <- enumerate$:
         println! "{value} is at index {index}"
     // let
 
-    let (a, b, c) = (1, 2, 3)
+    let ( a, b, c ) = ( 1, 2, 3 )
     println! "{a} {b} {c}"
 
     // function parameters
-    fn print_coordinates (&(x, y): &(i32, i32)):
+    fn print_coordinates (&( x, y ): &( i32, i32 )):
         println! "Current location: ({x}, {y})"
 
-    print_coordinates (&(3, 5))
+    print_coordinates (&( 3, 5 ))
 ```
 
 ```text
@@ -176,24 +177,28 @@ fn main$:
         Point\ x, y => println! "On neither axis: ({x}, {y})"
 
     let msgs =
-        [
-            Message.Quit,
-            (Message.Move\ x = 1, y = 2),
-            (Message.Write (String.from "hi")),
-            (Message.ChangeColor (Color.Hsv 0 160 255)),
-        ]
+        [ Message.Quit,
+          (Message.Move\ x = 1, y = 2),
+          (Message.Write (String.from "hi")),
+          (Message.ChangeColor (Color.Hsv 0 160 255)), ]
 
     for msg in msgs:
         match msg\
-            Message.Quit => println! "The Quit variant has no data to destructure."
-            Message.Move\ x, y => println! "Move in the x direction {x} and in the y direction {y}"
+            Message.Quit =>
+                println! "The Quit variant has no data to destructure."
+            Message.Move\ x, y =>
+                println! "Move in the x direction {x} and in the y direction {y}"
             Message.Write text => println! "Text message: {text}"
-            Message.ChangeColor (Color.Rgb r g b) => println! "Change color to red {r}, green {g}, blue {b}"
-            Message.ChangeColor (Color.Hsv h s v) => println! "Change color to hue {h}, saturation {s}, value {v}"
+            Message.ChangeColor (Color.Rgb r g b) =>
+                println! "Change color to red {r}, green {g}, blue {b}"
+            Message.ChangeColor (Color.Hsv h s v) =>
+                println! "Change color to hue {h}, saturation {s}, value {v}"
 
     // nested, all at once
 
-    let ((feet, inches), Point\ x, y) = ((3, 10), Point\ x = 3, y = -10)
+    let ( ( feet, inches ), (Point\ x, y) ) =
+        ( ( 3, 10 ),
+          (Point\ x = 3, y = -10) )
     println! "{feet} {inches} {x} {y}"
 ```
 
@@ -223,16 +228,18 @@ fn main$:
     let mut setting_value = Some 5
     let new_setting_value = Some 10
 
-    match (setting_value, new_setting_value)\
-        (Some _, Some _) => println! "Can't overwrite an existing customized value"
+    match ( setting_value, new_setting_value )\
+        ( Some _, Some _ ) =>
+            println! "Can't overwrite an existing customized value"
         _ => setting_value = new_setting_value
 
     println! "setting is {setting_value:?}"
 
-    let numbers = (2, 4, 8, 16, 32)
+    let numbers = ( 2, 4, 8, 16, 32 )
 
     match numbers\
-        (first, _, third, _, fifth) => println! "Some numbers: {first}, {third}, {fifth}"
+        ( first, _, third, _, fifth ) =>
+            println! "Some numbers: {first}, {third}, {fifth}"
     // `_x` binds and silences the warning; `_` does not bind at all
 
     let s = Some (String.from "Hello!")
@@ -258,7 +265,7 @@ fn main$:
         Point\ x, .. => println! "x is {x}"
 
     match numbers\
-        (first, .., last) => println! "Some numbers: {first}, {last}"
+        ( first, .., last ) => println! "Some numbers: {first}, {last}"
 ```
 
 ```text
@@ -311,8 +318,10 @@ fn main$:
     let msg = Message.Hello\ id = 5
 
     match msg\
-        Message.Hello\ id: id_variable @ 3..=7 => println! "Found an id in range: {id_variable}"
-        Message.Hello\ id: 10..=12 => println! "Found an id in another range"
+        Message.Hello\ id: id_variable @ 3..=7 =>
+            println! "Found an id in range: {id_variable}"
+        Message.Hello\ id: 10..=12 =>
+            println! "Found an id in another range"
         Message.Hello\ id => println! "Found some other id: {id}"
 ```
 

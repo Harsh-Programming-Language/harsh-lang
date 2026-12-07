@@ -23,10 +23,12 @@ page is transpiled by `check.sh`, so none of it can fall behind the language.
 | Comment | `let x = 1  // to the end of the line` |
 | Call a function | `let s = add 2 3` |
 | Call with no arguments | `let t = now$` |
-| A non-atom argument | `let s = add (n * 2) (-1)` |
-| A reference argument | `let n = count (&w)` |
+| A non-atom argument | `let s = add (n * 2) -1` |
+| A reference argument | `let n = count &w` |
 | One argument after a constructor | `let r = Some &x` |
-| A range argument | `let s = total 0..n` |
+| A range argument | `let s = total (0..n)` |
+| A range bound that is a call | `let s = total (0..(half n))` |
+| A range bound with an operator | `let r = 0..(n - 1)` |
 | A call's tuple item | `let first = (split_pair text).0` |
 | A method | `let n = text <- len$` |
 | A method with arguments | `let parts = line <- split ","` |
@@ -49,16 +51,18 @@ in parentheses. `f$` calls with no arguments.
 | Compound assignment | `total += price * qty` |
 | Cast | `let f = n as f64` |
 | Range, exclusive and inclusive | `let r = 0..10` · `let s = 1..=10` |
-| Negative argument | `let a = abs_diff (-3) 4` |
-| Reference argument | `let n = count_words (&text)` |
-| Dereference argument | `let v = double (*p)` |
+| Negative argument | `let a = abs_diff -3 4` |
+| Reference argument | `let n = count_words &text` |
+| Dereference argument | `let v = double *p` |
 | Dereference then field | `let x = (*p) <- x` |
 | Error propagation | `let n = s <- parse.<i32>$?` |
 
 Tightest first: atoms (`f$`, `v[i]`, `( … )`), application `f a b`, the
 chain `<-`, `?`, the prefix operators, Rust's operators in Rust's order, the
-pipes, assignment. Two traps: `f -1` is a subtraction, and `*p <- x`
-dereferences the field `x`, not `p`.
+pipes, assignment (the Book's 2.8). Spacing agrees with precedence: `f -1`
+is a call, `f - 1` a subtraction; a tight operator takes tight operands,
+`0..n-1`, never `0..n - 1`. And `*p <- x` dereferences the field `x`, not
+`p`.
 
 ## Strings and characters
 
@@ -217,11 +221,13 @@ fn describe (n: i32) -> String:
 | No return value | `fn greet (name: &str): println! "Hello, {name}"` |
 | Early return | `fn first_even (v: &[i32]) -> Option<i32>: v <- iter$ <- find (\|x\| *x % 2 == 0) <- copied$` |
 | A closure | `let inc = \|x\| x + 1` |
+| An operator section | `xs <- map \|\|+ 1\|\|` is `\|x\| x + 1`; `\|\|10 -\|\|` is `\|x\| 10 - x` |
 | Annotated closure | `let add = \|a: i32, b: i32\| -> i32: a + b` |
 | Capturing by value | `let show = move \|\| println! "{name}"` |
 | Call a closure | `let three = inc 2` |
 | Pipe forward | `let r = 5 \|> double \|> inc` |
 | Pipe backward | `let r = inc <\| double <\| 5` |
+| Composition | `let h = f <<\| g` (f after g, `f ∘ g`), or `f • g` (Option + 8); `let h = g \|>> f`, the same in the pipes' order |
 | Several values into one call | `let s = 2 3 \|> add` |
 | Partial application | `let add10 = 10 \|> add` |
 
@@ -462,7 +468,7 @@ the loop body is worth nothing:
 
 ```rust harsh
 fn spawn_all$:
-    let (tx, rx) = std.sync.mpsc.channel$
+    let ( tx, rx ) = std.sync.mpsc.channel$
     for id in 0..3:
         let tx = tx <- clone$
         std.thread.spawn move ||:
@@ -556,10 +562,24 @@ Rust. A macro's own language — an `rsx!` tree, `view!` markup, `select!` arms
 - An `if` with three branches or more goes on several lines.
 - A literal inside a literal on one line is parenthesised:
   `Dog\ inner = (Animal\ name = n), good = true`.
-- An inline `if c: a else: b` is left as written; too long, write a block
-  `if` with each value beneath its branch.
+- `else` stands under its `if`, always (`hrs check` refuses it elsewhere;
+  `hrs fmt` moves it). An inline `if c: a else: b` too long goes on two
+  lines, `else` under `if`; still too long, a block `if`.
 - A `match` with more than two arms goes one arm per line.
-- A call made long by a long argument goes vertical, one argument per line.
+- A call made long by a long argument goes vertical, every argument beneath
+  it, one per line.
+- Tuples and arrays have a space inside, `( 1, "a" )`, `[ 1, 2, 3 ]`; a long
+  one goes one item per line, the closer ending the last. A literal inside
+  one is isolated: `[ A, (P\ x = 1) ]`.
+- A `(` stays with its argument, and a multi-line argument's `)` ends its
+  last line: `<- map (|x|:` / body`)`.
+- An empty body or literal is `\ ()`: `struct S\ ()`, `let e = S\ ()`.
+- A value after `return` or `break` starts on their line; a bare `return`
+  returns nothing, so a deeper line after it is refused.
+- Parentheses only group: `(a)` is `a`. A range is never an atom: a range
+  argument is isolated, `g (a..b)`; `(g a)..b` ranges from `g a`.
+- `<-` is spaced on both sides, `x <- y`, or tight on both, `x<-y`.
+- `hrs fmt` keeps every parenthesis you write; add them where they help.
 - No semicolons: a block that discards its last value ends with a line `()`.
 
 ## Naming

@@ -52,11 +52,11 @@ fn transpose (m: Matrix) -> Matrix:
 
 fn main$:
     // A tuple value: one construct, commas inside.
-    let pair = (1, "one")
+    let pair = ( 1, "one" )
     println! "{:?}" pair
 
     // Taking it apart binds both halves.
-    let (n, name) = pair
+    let ( n, name ) = pair
     println! "{n} is {name}"
 
     // Constructing juxtaposes, as every application does.
@@ -89,7 +89,7 @@ and reaching a field by number is `m.0`, with a dot, as for any tuple.
 ```rust harsh
 fn main$:
     // An array: fixed length, all one type.
-    let xs: [i32; 5] = [1, 2, 3, 4, 5]
+    let xs: [i32; 5] = [ 1, 2, 3, 4, 5 ]
 
     // `[value; count]` fills it.
     let zeros = [0; 3]
@@ -128,7 +128,7 @@ returning something wrong:
 
 ```rust harsh
 fn main$:
-    let xs = [1, 2, 3]
+    let xs = [ 1, 2, 3 ]
     let n = 5
     println! "reaching for element {n}"
     println! "{}" xs[n]
@@ -136,5 +136,5 @@ fn main$:
 
 ```text
 reaching for element 5
-thread 'main' (22636) panicked at out_of_range.hrs:6:20:
+thread 'main' (15000) panicked at out_of_range.hrs:6:20:
 ```

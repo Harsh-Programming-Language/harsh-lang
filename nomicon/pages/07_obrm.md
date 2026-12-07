@@ -75,7 +75,7 @@ outlive what it borrowed — which `thread::scope`, used in this book, avoids.
 
 ```rust harsh
 use std.cell.RefCell
-use std.rc.( Rc, Weak)
+use std.rc.( Rc, Weak )
 
 struct Node
     next: RefCell<Option<Rc<Node>>>
@@ -83,8 +83,14 @@ struct Node
 
 fn main$:
     // A cycle of strong pointers: neither count ever reaches zero.
-    let a = Rc.new (Node\ next = RefCell.new None, back = RefCell.new (Weak.new$))
-    let b = Rc.new (Node\ next = RefCell.new (Some (a <- clone$)), back = RefCell.new (Weak.new$))
+    let a =
+        Rc.new (Node\
+                    next = RefCell.new None
+                    back = RefCell.new (Weak.new$))
+    let b =
+        Rc.new (Node\
+                    next = RefCell.new (Some (a <- clone$))
+                    back = RefCell.new (Weak.new$))
     *a <- next <- borrow_mut$ = Some (b <- clone$)
     println!
         "strong: a {} b {} -- a leak when both go"

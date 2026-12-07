@@ -18,10 +18,8 @@ fn main$:
     let v = vec! 1 2 3
     let d: Vec<i32> =
         v <- iter$
-          <- map (
-                 |n|:
-                     n * 10
-             )
+          <- map (|n|:
+                      n * 10)
           <- collect$
     // capturing with move
     let base = 5

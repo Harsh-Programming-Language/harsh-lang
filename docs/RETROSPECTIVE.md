@@ -2,12 +2,14 @@
 
 ## How the work was run
 
-The README closes with two paragraphs on how Harsh was made. They open this
+The README closes with three paragraphs on how Harsh was made (the third, on ChatGPT joining as a reviewer, added for 1.0.0-rc.1). They open this
 record because everything after them follows from the method they describe.
 
-> Harsh was designed by Bahiminin Benoit Dah and built with [Claude](https://claude.ai) (Anthropic): the design decisions are the author's, most of the code is Claude's, and every claim about the language was checked against a real compiler before it was believed — a habit that found several bugs on the way.
+> I, Bahiminin Benoit Dah, designed Harsh and built it with [Claude](https://claude.ai/) (Anthropic): the design decisions are mine, most of the code is Claude's, and every claim about the language was checked against a real compiler before it was believed — a habit that found several bugs on the way.
 
-> The two disagreed often, which was the point. The `\` mark, the three struct forms as equals, the pipes as the one deferral mechanism, the shape of a block literal, the name — each was the author's call, several against Claude's first opinion, and each held. The rule that made that work: every proposal had to be argued before it was built, and every claim checked against a compiler before it was believed — so a disagreement ended with an example either could point at, not with whoever spoke last.
+> Claude and I disagreed often, which was the point. The `\` mark, the three struct forms as equals, the pipes as the one deferral mechanism, the shape of a block literal, the name — each was my call, several against Claude's first opinion, and each held. The rule that made that work: every proposal had to be argued before it was built, and every claim checked against a compiler before it was believed — so a disagreement ended with an example either of us could point at, not with whoever spoke last.
+
+> Overall, the project has been real teamwork. About six months in, ChatGPT joined us as a third-party reviewer: its reviews found faults our own checks had missed, and it contributed fixes of its own. That gave all three of us the assurance we needed to put out the first release candidate.
 
 ### What this document is
 

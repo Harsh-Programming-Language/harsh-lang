@@ -12,7 +12,7 @@ fn main$:
     let mut c = 3
     c += 1
     // destructuring a tuple, a struct, a pattern
-    let (d, e) = (4, 5)
+    let ( d, e ) = ( 4, 5 )
     let P\ x, y = P\ x = 6, y = 7
     let Some f = get$
         else:

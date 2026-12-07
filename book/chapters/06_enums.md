@@ -71,12 +71,10 @@ impl Message
 
 fn main$:
     let msgs =
-        [
-            Message.Quit,
-            (Message.Move\ x = 1, y = 2),
-            (Message.Write (String.from "hi")),
-            (Message.ChangeColor 0 160 255),
-        ]
+        [ Message.Quit,
+          (Message.Move\ x = 1, y = 2),
+          (Message.Write (String.from "hi")),
+          (Message.ChangeColor 0 160 255), ]
 
     for m in &msgs:
         m <- call$
@@ -283,7 +281,7 @@ fn move_player spaces: u8:
     println! "move {} spaces" spaces
 
 fn main$:
-    for dice_roll in [3, 7, 4]:
+    for dice_roll in [ 3, 7, 4 ]:
         match dice_roll\
             3 => add_fancy_hat$
             7 => remove_fancy_hat$
@@ -346,7 +344,10 @@ enum Coin
     Quarter UsState
 
 fn main$:
-    let coins = [Coin.Penny, (Coin.Quarter UsState.Alabama), Coin.Penny]
+    let coins =
+        [ Coin.Penny,
+          (Coin.Quarter UsState.Alabama),
+          Coin.Penny ]
     let mut count = 0
 
     for coin in coins:

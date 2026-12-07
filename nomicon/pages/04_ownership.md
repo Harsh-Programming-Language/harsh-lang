@@ -49,9 +49,9 @@ undefined behaviour, whether or not it ever writes through both.
 
 ```rust harsh
 fn main$:
-    let mut xs = [1, 2, 3, 4, 5, 6]
+    let mut xs = [ 1, 2, 3, 4, 5, 6 ]
     // Two `&mut` into one array -- to disjoint halves, so sound.
-    let (left, right) = xs <- split_at_mut 3
+    let ( left, right ) = xs <- split_at_mut 3
     left[0] = 10
     right[0] = 40
     println! "{:?}" xs

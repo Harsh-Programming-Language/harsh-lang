@@ -85,7 +85,68 @@ right, and both together leave a hole in the middle: `"Dr. " |> label <| "."`
 is a function of the name alone. There is no placeholder; the hole is what is
 left. Chapter 14 of the Book has the whole story.
 
-## 7.3 Macros
+### Composition
+
+```rust harsh
+fn trim (s: &str) -> String:
+    s <- trim$ <- to_string$
+
+fn shout (s: String) -> String:
+    s <- to_uppercase$
+
+fn exclaim (s: String) -> String:
+    format! "{s}!"
+
+fn main$:
+    // f <<| g is "f after g": g runs first, as in mathematics.
+    let loud = exclaim <<| shout <<| trim
+    // g |>> f is the same function in the pipes' order.
+    let loud2 = trim |>> shout |>> exclaim
+    // • (Option-8 on a Mac) is <<| too; so is ∘, where it can be typed.
+    let loud3 = exclaim • shout • trim
+    let words = vec! "  hi " " ho"
+    let all: Vec<String> =
+        words <- into_iter$
+              <- map (exclaim <<| shout <<| trim)
+              <- collect$
+    println! "{} {} {} {:?}" (loud "  hey ") (loud2 "yo") (loud3 " ok") all
+```
+
+```text
+HEY! YO! OK! ["HI!", "HO!"]
+```
+
+`f <<| g` is f after g, the mathematical `f ∘ g`; `g |>> f` is the same
+function in the pipes' order. `•` (Option-8 on a Mac) and `∘` (U+2218) are
+`<<|` too.
+A pipe passes a value; composition makes the function before any value
+exists.
+
+## 7.3 Operator sections
+
+```rust harsh
+fn main$:
+    let v: Vec<i32> = vec! 1 2 3
+    // An operator and one operand between bars: `|x| x * 2`.
+    let doubled: Vec<i32> = v <- iter$ <- map ||* 2|| <- collect$
+    // The operand first: `|x| 10 - x`.
+    let from_ten: Vec<i32> = v <- iter$ <- map ||10 -|| <- collect$
+    // A comparison: `|x| x > 1`.
+    let big: Vec<bool> = v <- into_iter$ <- map ||> 1|| <- collect$
+    println! "{doubled:?} {from_ten:?} {big:?}"
+```
+
+```text
+[2, 4, 6] [9, 8, 7] [false, true, true]
+```
+
+A closure that applies one operator is written as the operator and one
+operand between bars: `||* 2||` is `|x| x * 2`, `||10 -||` is `|x| 10 - x`.
+The bars are tight against what they hold; `|| -1` is still a closure that
+takes nothing. Parentheses only group, so `(-1)` is `-1`, never a section;
+`(- 1)` is refused, since a unary minus stands against what it negates.
+
+## 7.4 Macros
 
 Harsh's macros are organised by who wrote them: in Harsh or in Rust -- the
 mark says so, `name~` or `name!` -- and yours or imported from a library.
@@ -107,7 +168,7 @@ macro_rules~ greet
 
 // A repetition takes `*`, `+` or `?`, exactly as Rust's does.
 macro_rules~ list_of
-    ($( ($x:expr) )*) => do: [$( $x ),*]
+    ($( ($x:expr) )*) => do: [ $( $x ), * ]
 
 fn main$:
     greet~ "world"
@@ -240,7 +301,7 @@ maud = "0.27"
 ```
 
 ```rust harsh
-use maud.(html, Markup)
+use maud.( html, Markup )
 
 fn page (title: &str) (items: &[&str]) -> Markup:
     html! {
@@ -258,7 +319,7 @@ fn page (title: &str) (items: &[&str]) -> Markup:
     }
 
 fn main$:
-    println! "{}" (page "Fruit" (&["apple", "pear"]) <- into_string$)
+    println! "{}" (page "Fruit" (&[ "apple", "pear" ]) <- into_string$)
 ```
 
 ```text
@@ -271,8 +332,13 @@ Application binds tighter than anything but an atom: `add 1 2 * 10` adds,
 then multiplies. The chain `<-` comes next, then `?` and the prefix operators
 — so `!v <- is_empty$` is "not empty", and `(*r) <- len$` dereferences `r`
 before calling. Rust's operators follow in Rust's order, then the pipes. A
-negative or dereferenced argument is parenthesised: `f (-1)`, `f (*x)`. The
-full table is the Book's appendix *Precedence*.
+prefix tight against its atom starts an argument: `f -1`, `f *x`, `f &v`.
+The spacing must agree with the precedence: a tight operator whose operand
+holds a space is refused -- `0..n - 1` is written `0..(n - 1)` or `0..n-1`,
+`f a<b` is written `f (a<b)` or `f a < b`, and a range argument is isolated,
+`take (0..3)`. An operator is tight on both sides or spaced on both: `x+ 1`
+is refused. Parentheses are always
+allowed, to show the intent. The full table is the Book's section 2.8.
 
 ```rust harsh
 struct Switch<'a>
@@ -288,8 +354,10 @@ fn main$:
     let v = vec! 3 1 2
     // Application first: `add 1 2`, then `* 10`.
     println! "{}" (add 1 2 * 10)
-    // A negative argument is parenthesised.
-    println! "{}" (double (-4))
+    // A negative argument: the minus tight against its number.
+    println! "{}" (double -4)
+    // A range binds last: before a chain it is isolated.
+    println! "{}" ((0..4) <- sum.<i32>$ + double 1)
     // A chain before an operator: the length, plus one.
     println! "{}" (v <- len$ + 1)
     // A prefix operator takes the whole chain: not (v is empty).
@@ -319,6 +387,7 @@ fn main$:
 ```text
 30
 -8
+8
 4
 true
 9

@@ -65,7 +65,7 @@ pub fn examples(text: &str) -> Vec<Example> {
         match marker {
             None => open = None, // a doc run ends at the first line that is not one
             Some(m) => {
-                let indent = &body[..body.len() - trimmed.len()];
+                let indent = &body[..(body.len() - trimmed.len())];
                 let after = &trimmed[m.len()..];
                 let space = if after.starts_with(' ') { " " } else { "" };
                 let code = &after[space.len()..];
@@ -97,7 +97,7 @@ pub fn examples(text: &str) -> Vec<Example> {
 /// after, so it is neither Harsh's `#` nor a lost line.
 fn hidden(code: &str) -> Option<(&str, &str)> {
     let t = code.trim_start();
-    let ind = &code[..code.len() - t.len()];
+    let ind = &code[..(code.len() - t.len())];
     if t == "#" {
         Some((ind, ""))
     } else {
@@ -189,6 +189,8 @@ fn to_rust(ex: &Example) -> Result<String, (Span, String)> {
         }
         (Span { lo: at as u32, hi: at as u32 + 1 }, msg)
     };
+    // As the transpiler reads it: an empty item body `\ ()` is `{}`.
+    let wrapped = crate::ranges::empty_item_bodies(&wrapped);
     let toks = crate::lex::lex(&wrapped).map_err(|e| err(e.span, e.msg))?;
     let arities = crate::juxt::collect_arities(&toks);
     let tree = crate::layout::build_with(toks, &arities).map_err(|e| err(e.span, e.msg))?;
@@ -223,7 +225,7 @@ pub fn to_rust_in(
 ) -> Result<(), (Span, String)> {
     let mut cursor = 0usize;
     for ex in examples(src) {
-        let old = &src[ex.lo as usize..ex.hi as usize];
+        let old = &src[(ex.lo as usize)..(ex.hi as usize)];
         let old = old.strip_suffix('\n').unwrap_or(old);
         let new = to_rust(&ex)?;
         if new == old {
@@ -283,7 +285,7 @@ pub fn to_harsh_in(text: &mut String) {
         };
         let dressed = ex.dress(&body, &back);
         let old = {
-            let o = &snap[ex.lo as usize..ex.hi as usize];
+            let o = &snap[(ex.lo as usize)..(ex.hi as usize)];
             o.strip_suffix('\n').unwrap_or(o)
         };
         if dressed == old {
@@ -291,7 +293,7 @@ pub fn to_harsh_in(text: &mut String) {
         }
         let Some(rel) = text[cursor..].find(old) else { continue };
         let at = cursor + rel;
-        text.replace_range(at..at + old.len(), &dressed);
+        text.replace_range(at..(at + old.len()), &dressed);
         cursor = at + dressed.len();
     }
 }

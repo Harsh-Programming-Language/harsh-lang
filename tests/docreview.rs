@@ -95,14 +95,19 @@ fn formats_to_the_same(src: &str) -> String {
 /// index, a `let`, a `for` and an argument; it was left `..(split n)`.
 #[test]
 fn h14_a_call_after_a_ranges_dots_is_applied() {
-    let src = "fn split (n: usize) -> usize: n / 2\n\nfn take (r: std.ops.Range<usize>) -> usize: r <- len$\n\nfn main$:\n    let v = vec! 1 2 3 4\n    let n = v <- len$\n    let a = &v[..(split n)]\n    let b = &v[(split n)..]\n    let c = &v[0..(split n)]\n    let d = ..=(split 8)\n    for i in 0..(split 8):\n        println! \"{i}\"\n    let x = take 0..(split n)\n";
+    let src = "fn split (n: usize) -> usize: n / 2\n\nfn take (r: std.ops.Range<usize>) -> usize: r <- len$\n\nfn main$:\n    let v = vec! 1 2 3 4\n    let n = v <- len$\n    let a = &v[..(split n)]\n    let b = &v[(split n)..]\n    let c = &v[0..(split n)]\n    let d = ..=(split 8)\n    for i in 0..(split 8):\n        println! \"{i}\"\n    let x = take (0..(split n))\n";
     let rust = flat(&t(src));
-    for want in ["&v[..(split(n))]", "&v[(split(n))..]", "&v[0..(split(n))]", "..=(split(8))", "foriin0..(split(8))", "take(0..(split(n)))"] {
+    // The isolating parens are Harsh's; Rust does not need them around a
+    // range's bound, and they are dropped (2026-11-29).
+    for want in ["&v[..split(n)]", "&v[split(n)..]", "&v[0..split(n)]", "..=split(8)", "foriin0..split(8)", "take(0..split(n))"] {
         assert!(rust.contains(&flat(want)), "{want}\n{rust}");
     }
-    // An argument that starts with a group is that group, as before:
-    // `f (x)..` is `f(x)..`, the form `hrs-from` writes.
-    assert!(flat(&t("fn main$:\n    let r = min (a - b)..\n")).contains("min(a-b).."));
+    // Rust's precedence carries over (2026-12-02): a range is never an
+    // atom, and `min (a - b)..` -- `min(a - b)..` by precedence, `min((a -
+    // b)..)` to the eye -- is refused; each reading is written isolated.
+    assert!(flat(&t("fn main$:\n    let r = min ((a - b)..)\n")).contains("min((a-b)..)"));
+    assert!(flat(&t("fn main$:\n    let r = (min (a - b))..\n")).contains("min(a-b).."));
+    assert!(harsh_lang::driver::transpile_str("fn main$:\n    let r = min (a - b)..\n").is_err());
 }
 
 /// H15: `&=` and `|=` are one token each; `hrs fmt` wrote `b & = 3`, and
@@ -128,9 +133,14 @@ fn h16_arguments_listed_in_a_moved_block_stay_arguments() {
 #[test]
 fn h16_an_inline_if_is_the_authors_line() {
     // A value moved after the `:` left `else:` behind it; a chain broken at
-    // its `<-` mixed the condition and both values.
+    // its `<-` mixed the condition and both values. Since rule 4 (the user's,
+    // 2026-11-29) a one-line `if` too long for its line goes on two, the
+    // `else` under its `if` -- nothing inside either branch is broken.
     let src = "fn f (s: &str) (doc: &str) -> String:\n    let title =\n        if s <- is_empty$: format! \"={}\" (doc <- trim_start_matches '=' <- to_string$) else: doc <- to_string$ <- to_uppercase$\n    title\n";
-    assert_eq!(formats_to_the_same(src), src);
+    // And when even two lines do not fit, block form (the recursion check,
+    // 2026-11-30).
+    let want = "fn f (s: &str) (doc: &str) -> String:\n    let title =\n        if s <- is_empty$:\n            format! \"={}\" (doc <- trim_start_matches '=' <- to_string$)\n        else:\n            doc <- to_string$ <- to_uppercase$\n    title\n";
+    assert_eq!(formats_to_the_same(src), want);
 }
 
 #[test]

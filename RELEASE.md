@@ -8,14 +8,29 @@ below are this release's.
 **Nothing is published until you decide to.** A version is spent the moment
 it is uploaded anywhere: a fix afterwards gets the next number.
 
-**Verified for this delivery (0.9.0):** 404 tests, 0 ignored, no warnings;
-`check.sh`, with the self-host and the website's four gates; the four books
-rebuilt, every snippet built and run (258, 66, 36, 38); the public tree's
-own 404 tests; Harshlings 0.1.10's 65 exercises, 0 problems; the website's
-`hrs check` from `site/export/`. By hand: a project, a Harsh library by
-path, `hrs_std` folded, a workspace mixing Harsh and Rust members, `hrs
-migrate` on a 0.8.5 project and workspace, and `hrs -c package --list` in a
-git repository that ignores `/export`.
+**1.0.0-rc.4** follows 1.0.0-rc.3 (handed over, never published) with the
+fixes from ChatGPT's review of it (`CHANGELOG.md`).
+
+**Verified for this delivery (1.0.0-rc.4)**, by the release check on Linux
+(its report is in the bundle): 503 tests, 0 ignored, no warnings; fuzzing,
+64 mutations of every corpus file, no crash; `check.sh`, the self-hosted
+output identical; the corpus (545 files) against 1.0.0-rc.3, identical; the
+round trip, 541 converted, and rustc type-checking 449 returned programs in
+a tree of returned files, the garden control failing as it must; Harshlings
+0.1.11's 65 exercises, 0 problems, and `hrs fmt` over their solutions; the
+four books' 402 programs built and run; the public tree's sources and tests
+the development tree's; the developer book's quotes current. ChatGPT's
+acceptance script for rc.3: 15 of 15 (12 fail on rc.3). The version and
+package-name rules were checked against `cargo check` and `cargo new`. Not run here: Miri over
+`hrs_std`, and a build with the minimum Rust, 1.85 -- both for your Mac
+(`MAC-CHECKLIST-1.0.0-rc.4.md`).
+
+**Before publishing: the independent review** (the rule since 0.13, agreed
+2026-12-05). The bundle goes to ChatGPT alone, without the work behind it.
+Each finding is reproduced before anything changes, fixed with a test that
+fails on the wrong answer, and the bundle rebuilt and sent again. Publish
+only a bundle whose review found nothing; a finding after that goes into
+the next release.
 
 ## Version numbers
 
@@ -33,9 +48,9 @@ Cargo's promise for versions below 1.0 (the user's rule, 2026-09-30):
 
 In the delivery bundle, this file sits in `_Installation & Deployment/` with
 `TESTING.md` (what is new, and how to try it) and `DEPLOY-WEBSITE.md` (a copy
-of `site/DEPLOY.md`). Beside that folder: `harsh-public-0.9.0.tar.gz` (the public tree: the
+of `site/DEPLOY.md`). Beside that folder: `harsh-public-1.0.0-rc.4.tar.gz` (the public tree: the
 crate, the kernel's sources in `kernel/`, the website in `site/`),
-`harshlings-0.1.10.tar.gz`, `editors/` (the VS Code `.vsix`, the Zed
+`harshlings-0.1.11.tar.gz`, `editors/` (the VS Code `.vsix`, the Zed
 repositories), `jupyter/` (the kernel's wheel). Everything else is in the
 public tree: what is new in `CHANGELOG.md`; the website's full guide in
 `site/DEPLOY.md`; the Jupyter kernel's in `docs/JUPYTER.md`.
@@ -44,21 +59,34 @@ public tree: what is new in `CHANGELOG.md`; the website's full guide in
 
 | Product | Version | Where it is published | From |
 |---|---|---|---|
-| `harsh-lang` -- `hrs`, `hrs-from`, `hrs-remap`, `hrs-lsp` | **0.9.0** | crates.io | this repository |
-| Harsh's standard distribution -- `hrs_std` 0.1.5, `hrs_proc_macro` 0.2.2, `hrs_quote` 0.1.0, `hrs_syn` 0.1.0 | inside `hrs` | nowhere: shipped inside `harsh-lang` | this repository |
+| `harsh-lang` -- `hrs`, `hrs-from`, `hrs-remap`, `hrs-lsp` | **1.0.0-rc.4** | crates.io | this repository |
+| Harsh's standard distribution -- `hrs_std` 0.1.6, `hrs_proc_macro` 0.2.11, `hrs_quote` 0.1.1, `hrs_syn` 0.1.1 | inside `hrs` | nowhere: shipped inside `harsh-lang` | this repository |
 | The Jupyter kernel, `harsh-kernel` | **0.1.3** | PyPI | `kernel/` |
 | The VS Code extension, `harsh-lang.harsh-lang` | **0.1.6** | the VS Code Marketplace (Open VSX: not yet) | `editors/vscode-harsh/`; the `.vsix` in the bundle |
-| Harshlings, the exercises | **0.1.10** | its own GitLab repository | the bundle's `harshlings-0.1.10.tar.gz` |
+| Harshlings, the exercises | **0.1.11** | its own GitLab repository | the bundle's `harshlings-0.1.11.tar.gz` |
 | The website, **https://harsh-lang.com/** | -- | GitHub Pages, from the GitHub mirror | `site/` |
 | The Zed extension and its tree-sitter grammar | 0.1.0 | not yet: the Zed registry, when ready | `editors/zed-harsh/`, `editors/tree-sitter-harsh/` |
 | The Rouge lexer (GitLab's colours) | -- | a pull request to `rouge-ruby/rouge` | `editors/rouge-harsh/` |
 
-**0.9.0 is breaking for every Harsh project.** The Rust project moved from
-`target/src/` to `export/`. After installing 0.9.0, run `hrs migrate` once in
-each project, or at a workspace's root, which migrates every member: ShopBill,
-BenView, vidl, the website (already done in this tree). Until then `hrs` stops
-with a message naming the command. Harshlings 0.1.10 needs 0.9.0, so publish
-Harshlings after `harsh-lang`, as part 1 orders.
+**1.0.0-rc.4 is breaking** against the published 0.9 (0.10.0 to 0.14.2 were
+handed over, never published, so their changes come with this one; 0.14.0
+refuses a unary minus written apart from its operand, `x + - y`,
+and `<<-`, now reserved; it needs Rust 1.85). Forms 0.9 read that are
+refused: an `else` that does not stand under its `if`; a literal inside an
+array or a tuple that is not isolated; a line indented under a bare `return`
+or `break`; a tight operator whose operand holds a space, `0..n - 1`,
+`take 0..3`, `fun x+1`, `f a<b`; an operator spaced on one side only,
+`x+ 1`; a unary minus apart from its operand, `x + - y`, `(- 1)` (write
+`-y`, `(-1)`); and `<<-` in any spacing (write `x << -1`). New, not breaking: operator sections, `||+ 1||`, and function composition, `f <<| g`. Changes of meaning: `a -b` is now the
+call `a(-b)` (it was a subtraction), and a range is never an atom, so
+`take 0..3`, which 0.9 read as `take(0..3)`, is refused -- write
+`take (0..3)`. The `else` placement is layout: run `hrs fmt` once in each
+project (`hrs fmt --diff` shows the changes first) -- ShopBill, BenView,
+vidl, CarLab; the website and the books are done in this tree. The others
+are yours to write, and `hrs` names each place. `hrs fmt` no longer adds or
+removes parentheses. The Rust in `export/src` is laid out by rustfmt when it
+is installed. A project made for 0.9.0 needs no `hrs migrate`. Harshlings
+0.1.11 changes two hints for 0.12.0; its exercises run unchanged.
 
 The home repository is GitLab,
 `https://gitlab.com/bahiminin.benoit.dah.opensource/harsh-lang`; GitHub,
@@ -90,9 +118,9 @@ From a fresh copy of the public tree:
 
 ```sh
 mkdir -p ~/harsh-release && cd ~/harsh-release
-tar -xzf /path/to/bundle/harsh-public-0.9.0.tar.gz        # makes harsh/
+tar -xzf /path/to/bundle/harsh-public-1.0.0-rc.4.tar.gz       # makes harsh/
 cd harsh
-cargo test                                          # 404 passed, 0 ignored
+cargo test --locked                                 # expect 495 passed, 0 ignored
 ./check.sh                                          # the examples, the self-host, the site's gates (the editor's needs node)
 ```
 
@@ -105,7 +133,7 @@ MIRIFLAGS=-Zmiri-tree-borrows cargo +nightly miri test       # 2. all pass: Tree
 cargo +nightly miri test                                     # 3. all pass: Stacked Borrows
 ```
 
-All three pass, views included: since 0.1.37 a view is a value holding a
+Record all three results, views included. Since 0.1.37 a view is a value holding a
 reference to its matrix, and `hrs_std` has no `unsafe` code at all -- since
 0.6.4 the compiler forbids it (`#![forbid(unsafe_code)]`). A failure here is a
 real bug, in `hrs_std` or in a dependency.
@@ -119,13 +147,25 @@ cd ..
 
 If it fails, the Playground's matrices wait for a fix; nothing else does.
 
+**The minimum Rust, 1.85** (since 0.14; the release check cannot run it in
+Claude's container):
+
+```sh
+rustup toolchain install 1.85
+cargo +1.85 build --release --locked                         # builds, no error
+cargo +1.85 test --release --locked                 # expect 495 passed
+```
+
+A failure names what needs a newer Rust: either that code changes, or the
+manifests' `rust-version` rises with a note in `CHANGELOG.md`.
+
 ### 1b. Try it on your Mac, before publishing anything
 
 From the same `harsh/` folder, your own build first:
 
 ```sh
-cargo install --path . --force                      # hrs and its tools, from this tree
-hrs --version                                       # 0.9.0
+cargo install --path . --locked --force                      # hrs and its tools, from this tree
+hrs --version                                       # 1.0.0-rc.4
 ```
 
 **The website, locally:**
@@ -184,13 +224,13 @@ carries `.github/workflows/pages.yml`, which GitHub refuses otherwise.
 
 ```sh
 cd harsh-lang                                       # your clone of the GitLab home
-tar -xzf /path/to/bundle/harsh-public-0.9.0.tar.gz --strip-components=1
-test ! -d harsh && grep '^version' Cargo.toml       # version = "0.9.0", and no harsh/ folder
+tar -xzf /path/to/bundle/harsh-public-1.0.0-rc.4.tar.gz --strip-components=1
+test ! -d harsh && grep '^version' Cargo.toml       # version = "1.0.0-rc.4", and no harsh/ folder
 V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2 | cut -d+ -f1)
-echo "$V"                                           # 0.9.0 -- the tag and message below use it
+echo "$V"                                           # 1.0.0-rc.4 -- the tag and message below use it
 git status
 git add -A
-git commit -m "$V: export/, the Rust project; hrs -c; one export/ for a workspace"
+git commit -m "$V: Rust's precedence, spacing agrees with it, operator sections"
 git tag -a "v$V" -m "$V"
 git push origin main "v$V"                          # if it times out: push main, then the tag
 ```
@@ -269,17 +309,18 @@ npx ovsx publish /path/to/bundle/editors/harsh-lang-0.1.6.vsix -p <token>
 
 ### 7. Harshlings
 
-After step 3 (Harshlings' CI installs `harsh-lang` from crates.io). If its
-GitLab repository already shows 0.1.10, nothing to do. Otherwise:
+After step 3 (Harshlings' CI installs `harsh-lang` from crates.io). Harshlings
+0.1.11 changes two hints (`ownership02`, `rc01`: a reference argument may be
+bare, `length &s`):
 
 ```sh
 cd harshlings                                       # your clone
 git rm -r -q exercises solutions                    # a tarball adds, it never deletes
-tar -xzf /path/to/bundle/harshlings-0.1.10.tar.gz --strip-components=1
+tar -xzf /path/to/bundle/harshlings-0.1.11.tar.gz --strip-components=1
 test ! -d harshlings
 python3 verify.py                                   # 65 exercises, 0 problems
 git add -A
-git commit -m "0.1.10: for Harsh 0.9.0, export/"
+git commit -m "0.1.11: hints for Harsh 0.12.0, a bare reference argument"
 git push origin main
 ```
 
@@ -325,8 +366,8 @@ Once Rouge releases it and GitLab takes that release, a fence can say
 
 ### 10. Check it all landed
 
-- `cargo search harsh-lang` shows 0.9.0
-- GitLab: the `v0.9.0` tag, a green pipeline; GitHub: the same commit
+- `cargo info harsh-lang@1.0.0-rc.4` shows the candidate after publication
+- GitLab: the `v1.0.0-rc.4` tag, a green pipeline; GitHub: the same commit
 - GitHub → Actions: *Publish the site* green; the site passes the checks of step 8
 - `pip index versions harsh-kernel` shows 0.1.3
 - the Marketplace shows the extension at 0.1.6
@@ -345,8 +386,8 @@ What anyone does, once the products are published.
 **Harsh itself** (needs Rust, from `https://rustup.rs`):
 
 ```sh
-cargo install harsh-lang          # hrs, hrs-from, hrs-remap, hrs-lsp
-hrs --version                     # 0.9.0
+cargo install harsh-lang@1.0.0-rc.4 --locked   # hrs, hrs-from, hrs-remap, hrs-lsp
+hrs --version                     # 1.0.0-rc.4
 hrs new hello && cd hello && hrs run
 ```
 

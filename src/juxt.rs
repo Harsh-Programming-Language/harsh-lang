@@ -89,8 +89,6 @@ fn is_atom_start(toks: &[Token], i: usize, end: usize) -> bool {
         Tk::Ident => !NOT_CALLABLE.contains(&t.text.as_str()),
         Tk::Int | Tk::Float | Tk::Str | Tk::Char => true,
         Tk::Open('(') => true,
-        // `..n`: a range with no start is an atom when an atom follows.
-        Tk::DotDot => i + 1 < end && toks[i + 1].kind != Tk::DotDot && is_atom_start(toks, i + 1, end),
         // `$x` -- a macro metavariable -- and `$( .. )*`, a repetition, are
         // atoms in a transcriber. A `$` that reaches this pass is always one
         // of those: the apply-to-nothing suffix became `()` before it.
@@ -170,26 +168,64 @@ pub fn macro_brace_end(toks: &[Token], i: usize, end: usize) -> Option<usize> {
 ///
 /// An atom is an identifier (optionally a path `a.b.c`, optionally with
 /// generics, optionally a macro `name!`), a literal, or a parenthesised group.
-/// Ranges are atoms (the user, 2026-10-05): a range whose ends are atoms is
-/// itself one -- `0..3`, `a..=b`, `..n`, `start..` -- so `f 0..3` applies,
-/// `f(0..3)`. Ends that are not atoms (`a + 1..n`, `-40..=0`) leave `..` an
-/// operator, isolated as any argument: `f (a + 1..n)`.
+/// A range is never an atom (since 0.12.0; from 0.2 to 0.11 a range of
+/// atoms was one): by Rust's precedence it binds last, so a range argument
+/// is isolated, `f (0..3)`, and nothing here extends an atom over `..`.
 fn atom_end(toks: &[Token], i: usize, end: usize) -> Option<usize> {
-    // `..n` / `..=n`: a range with no start.
-    if i < end && toks[i].kind == Tk::DotDot {
-        let e = atom_end_base(toks, i + 1, end)?;
+    // Rust's precedence carries over (the user's ruling, 2026-12-02): a range
+    // is never an atom. `take 0..3` is `take(0)..3` by precedence, and since
+    // its spacing says otherwise it is refused (`check_spacing`); a range
+    // argument is isolated, `take (0..3)`.
+    //
+    // A prefix written tight against its atom, with a space before it, starts
+    // an argument (2026-12-02): `fun &x &b c &d`, `f -1`, `f *c`, `f !ok`,
+    // `f &mut x`, `f &&x`. It takes the one atom after it, with that atom's
+    // own postfixes (`&v[0]`, `&t.0`). Written tight before -- `a-b` -- or
+    // spaced after -- `a - b`, `a & b` -- it is the binary operator.
+    if let Some(e) = prefixed_atom_end(toks, i, end) {
         return Some(e);
     }
-    let base = atom_end_base(toks, i, end)?;
-    if base < end && toks[base].kind == Tk::DotDot {
-        if base + 1 >= end {
-            return Some(base + 1); // `start..`, ending the arguments
+    atom_end_base(toks, i, end)
+}
+
+/// Does a prefixed argument -- `&x`, `-1`, `&mut v` -- start at `i`?
+pub fn is_prefixed_arg(toks: &[Token], i: usize) -> bool {
+    prefixed_atom_end(toks, i, toks.len()).is_some()
+}
+
+/// A prefix operator, `&`, `&&`, `-`, `*` or `!`.
+fn is_prefix_op(t: &Token) -> bool {
+    t.kind == Tk::Punct && matches!(t.text.as_str(), "&" | "&&" | "-" | "*" | "!") && !t.synthetic
+}
+
+/// `&x`, `&mut x`, `&&x`, `-1`, `*c`, `!ok` starting at `i`: the prefix with
+/// a space before it (or nothing: the region's start), tight against the
+/// atom it takes. Returns the end of that atom.
+fn prefixed_atom_end(toks: &[Token], i: usize, end: usize) -> Option<usize> {
+    if i >= end || !is_prefix_op(&toks[i]) {
+        return None;
+    }
+    // Tight against what precedes it -- or after a token a rewrite made,
+    // `.*`'s `hrs_std::DOT` -- it is the binary operator. (The `()` of `f$`
+    // stands where the `$` stood: its spacing is the source's.)
+    if i > 0 && ((toks[i - 1].span.hi == toks[i].span.lo && !toks[i - 1].synthetic) || (toks[i - 1].synthetic && !toks[i - 1].dollar)) {
+        return None;
+    }
+    let mut j = i;
+    // Prefixes may stack, each tight against the next: `&-x`, `!*p`.
+    while j < end && is_prefix_op(&toks[j]) {
+        if j + 1 >= end || toks[j + 1].span.lo != toks[j].span.hi {
+            return None;
         }
-        if let Some(e) = atom_end_base(toks, base + 1, end) {
-            return Some(e);
+        j += 1;
+    }
+    if toks[j - 1].text == "&" && toks[j].is_kw("mut") {
+        j += 1;
+        if j >= end {
+            return None;
         }
     }
-    Some(base)
+    atom_end_base(toks, j, end)
 }
 
 fn atom_end_base(toks: &[Token], i: usize, end: usize) -> Option<usize> {
@@ -215,7 +251,7 @@ fn atom_end_base(toks: &[Token], i: usize, end: usize) -> Option<usize> {
                     Tk::Close(_) => {
                         d -= 1;
                         if d == 0 {
-                            return Some(dollar_end(toks, tight_index_end(toks, k + 1, end), end));
+                            return Some(dollar_end(toks, suffix_end(toks, k + 1, end), end));
                         }
                     }
                     _ => {}
@@ -271,18 +307,55 @@ fn atom_end_base(toks: &[Token], i: usize, end: usize) -> Option<usize> {
             // indexes it: a bracket there, tight or spaced, is its first
             // argument, an array literal -- `vec! [1, 2]` is `vec!([1, 2])`
             // (ruled 2026-09-22, A1). The head ends at the bang.
-            if k < end && toks[k].text == "!" {
+            if k < end && toks[k].text == "!" && toks[k].span.lo == toks[k - 1].span.hi {
                 return Some(dollar_end(toks, k + 1, end));
             }
             // Tuple indexes: `t.0`, `t.0.1`. A path segment can never start
             // with a digit, so `.0` after a name is always an index and is
             // part of the atom -- `show t.0 t.1` is two arguments.
-            while k < end && toks[k].kind == Tk::TupleIdx {
-                k += 1;
-            }
-            Some(dollar_end(toks, tight_index_end(toks, k, end), end))
+            Some(dollar_end(toks, suffix_end(toks, k, end), end))
         }
         _ => Some(k + 1),
+    }
+}
+
+/// Tokens shown as the source wrote them: its own spaces, and `f$` as `f$`.
+fn show_source(toks: &[Token]) -> String {
+    let mut out = String::new();
+    let mut prev_hi: Option<u32> = None;
+    for t in toks {
+        if t.dollar {
+            if matches!(t.kind, Tk::Open(_)) {
+                out.push('$');
+            }
+            prev_hi = Some(t.span.hi);
+            continue;
+        }
+        if let Some(h) = prev_hi {
+            if t.span.lo > h {
+                out.push(' ');
+            }
+        }
+        out.push_str(&t.text);
+        prev_hi = Some(t.span.hi);
+    }
+    out
+}
+
+/// Past an atom's tight suffixes: tuple indexes and tight indexes, in any
+/// order -- `t.0`, `v[0].1`, `(f s).0`, `(f s)[i].1`. A group's suffix is
+/// part of the group's atom as a name's is (parentheses only group, the
+/// user's ruling, 2026-12-01).
+fn suffix_end(toks: &[Token], mut k: usize, end: usize) -> usize {
+    loop {
+        let start = k;
+        while k < end && toks[k].kind == Tk::TupleIdx {
+            k += 1;
+        }
+        k = tight_index_end(toks, k, end);
+        if k == start {
+            return k;
+        }
     }
 }
 
@@ -470,6 +543,290 @@ pub fn rewrite_comma_index(toks: &[Token]) -> Vec<Token> {
         v.push(t.clone());
     }
     v
+}
+
+/// A composition operator: `<<|` (mathematical order), `|>>` (pipeline
+/// order), `•` (U+2022, typed with Option-8) and `∘` (U+2218, the ring
+/// operator, the form a ligature font may draw) -- never the degree sign
+/// `°` (the user, 2026-12-04).
+fn compose_op(t: &Token) -> Option<&'static str> {
+    if t.kind != Tk::Punct || t.synthetic {
+        return None;
+    }
+    match t.text.as_str() {
+        "<<|" | "∘" | "•" => Some("<<|"),
+        "|>>" => Some("|>>"),
+        _ => None,
+    }
+}
+
+/// Which tokens stand inside a macro's brace body, `name! { .. }`: the DSL's
+/// own text, which no Harsh rewrite touches (its holes are transpiled on
+/// their own).
+fn in_macro_body(toks: &[Token]) -> Vec<bool> {
+    let mut mask = vec![false; toks.len()];
+    let mut k = 0;
+    while k < toks.len() {
+        if toks[k].kind == Tk::Open('{') && k > 0 && toks[k - 1].kind == Tk::Punct && toks[k - 1].text == "!" {
+            if let Some(c) = matching_close_idx(toks, k, toks.len()) {
+                for m in mask.iter_mut().take(c).skip(k + 1) {
+                    *m = true;
+                }
+                k = c + 1;
+                continue;
+            }
+        }
+        k += 1;
+    }
+    mask
+}
+
+fn compose_error(msg: &str, at: Span) -> JuxtError {
+    JuxtError { msg: msg.to_string(), span: at }
+}
+
+/// Where the atom ending just before `k` starts: a group, or a name with its
+/// path (`a.b.c`), or `f$`.
+fn atom_start_before(toks: &[Token], k: usize) -> Option<usize> {
+    let mut j = k.checked_sub(1)?;
+    if toks[j].kind == Tk::Punct && toks[j].text == "$" {
+        j = j.checked_sub(1)?;
+    }
+    match toks[j].kind {
+        Tk::Close(_) => {
+            let mut d = 0i32;
+            loop {
+                match toks[j].kind {
+                    Tk::Close(_) => d += 1,
+                    Tk::Open(_) => {
+                        d -= 1;
+                        if d == 0 {
+                            return Some(j);
+                        }
+                    }
+                    _ => {}
+                }
+                j = j.checked_sub(1)?;
+            }
+        }
+        Tk::Ident => {
+            while j >= 2 && toks[j - 1].kind == Tk::Dot && toks[j - 2].kind == Tk::Ident {
+                j -= 2;
+            }
+            Some(j)
+        }
+        _ => None,
+    }
+}
+
+/// Function composition (the user, 2026-12-04): `f <<| g` -- or `f • g`,
+/// `f ∘ g` -- is f after g, `move |x| f(g(x))`, the mathematical order; `g |>> f` is
+/// the same function in the pipes' order. Each operand is one atom, a chain
+/// reads one way (`f <<| g <<| h` is `f(g(h(x)))`), and the result is one
+/// atom: `xs <- map (f <<| g)`, `x |> (f <<| g)`. The pipes cannot compose:
+/// `f |> g` passes `f` to `g`. The parameter is the first of `x`, `y`, `z`,
+/// `v` no operand names. A macro's brace body is its DSL's and is skipped.
+pub fn rewrite_compose(toks: &[Token]) -> Result<Vec<Token>, JuxtError> {
+    if !toks.iter().any(|t| compose_op(t).is_some()) || toks.iter().any(|t| t.is_kw("macro_rules")) {
+        return Ok(toks.to_vec());
+    }
+    let mut cur = toks.to_vec();
+    loop {
+        let body = in_macro_body(&cur);
+        let Some(k) = (0..cur.len()).find(|&k| !body[k] && compose_op(&cur[k]).is_some()) else { break };
+        let op = compose_op(&cur[k]).unwrap();
+        let lo = atom_start_before(&cur, k)
+            .ok_or_else(|| compose_error("a composition joins two functions, one atom on each side: `f <<| g`, `(5 |> add) <<| g`", cur[k].span))?;
+        let mut atoms: Vec<(usize, usize)> = vec![(lo, k)];
+        let mut at = k;
+        loop {
+            let end = atom_end(&cur, at + 1, cur.len())
+                .ok_or_else(|| compose_error("a composition joins two functions, one atom on each side: `f <<| g`, `(5 |> add) <<| g`", cur[at].span))?;
+            atoms.push((at + 1, end));
+            match cur.get(end).and_then(compose_op) {
+                Some(o) if o == op => at = end,
+                Some(_) => return Err(compose_error("a composition reads one way: `<<|` (or `•`, `∘`) throughout, or `|>>` throughout; isolate one to mix them", cur[end].span)),
+                None => break,
+            }
+        }
+        let hi = atoms.last().unwrap().1;
+        let names: Vec<&str> = cur[lo..hi].iter().filter(|t| t.kind == Tk::Ident).map(|t| t.text.as_str()).collect();
+        let param = ["x", "y", "z", "v"].into_iter().find(|n| !names.contains(n)).unwrap_or("__hrs_x");
+        // Outermost function first: f <<| g is f (g x); g |>> f is f (g x).
+        let mut order: Vec<(usize, usize)> = atoms.clone();
+        if op == "|>>" {
+            order.reverse();
+        }
+        let t0 = cur[k].clone();
+        let mk = |kind: Tk, text: &str, at: u32| Token {
+            ctx: t0.ctx,
+            kind,
+            span: Span { lo: at, hi: at },
+            text: text.to_string(),
+            line_start: None,
+            line: t0.line,
+            synthetic: true,
+            dollar: false,
+            tilde: false,
+        };
+        let start = cur[lo].span.lo;
+        // Parentheses only where the closure would otherwise reach too far:
+        // not when it fills a group, a `let`'s value, an argument list's item.
+        let before = if lo > 0 { Some(&cur[lo - 1]) } else { None };
+        let after = cur.get(hi);
+        let opens = before.map_or(true, |t| matches!(t.kind, Tk::Open(_) | Tk::Eq | Tk::Comma | Tk::FatArrow) || t.is_kw("return"));
+        let closes = after.map_or(true, |t| matches!(t.kind, Tk::Close(_) | Tk::Comma | Tk::Semi));
+        let wrap = !(opens && closes);
+        let mut out: Vec<Token> = Vec::new();
+        if wrap {
+            out.push(mk(Tk::Open('('), "(", start));
+        }
+        out.extend([mk(Tk::Ident, "move", start), mk(Tk::Punct, "|", start), mk(Tk::Ident, param, start), mk(Tk::Punct, "|", start)]);
+        out[0].line_start = cur[lo].line_start;
+        for (n, &(a, b)) in order.iter().enumerate() {
+            let mut f: Vec<Token> = cur[a..b].to_vec();
+            // The operands are written as the source has them; their first
+            // token is set apart from what the rewrite put before it.
+            if let Some(first) = f.first_mut() {
+                first.line_start = None;
+            }
+            out.extend(f);
+            let at = cur[b - 1].span.hi + 1;
+            out.push(mk(Tk::Open('('), "(", at));
+            if n + 1 == order.len() {
+                out.push(mk(Tk::Ident, param, at));
+            }
+        }
+        for _ in 0..order.len() {
+            out.push(mk(Tk::Close(')'), ")", cur[hi - 1].span.hi));
+        }
+        if wrap {
+            out.push(mk(Tk::Close(')'), ")", cur[hi - 1].span.hi));
+        }
+        cur.splice(lo..hi, out);
+    }
+    Ok(cur)
+}
+
+/// The operators a section may hold, `||+ 1||` (the user, 2026-12-03).
+fn is_section_op(t: &Token) -> bool {
+    match t.kind {
+        Tk::Lt | Tk::Gt => true,
+        Tk::Punct => matches!(
+            t.text.as_str(),
+            "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<=" | ">=" | "&&" | "&" | "^" | "<<" | ">>"
+        ),
+        _ => false,
+    }
+}
+
+fn is_bars(t: &Token) -> bool {
+    t.kind == Tk::Punct && t.text == "||" && !t.synthetic
+}
+
+/// An operator section (the user, 2026-12-03): `||+ 1||` is `|x| x + 1`,
+/// `||10 -||` is `|x| 10 - x`. Parentheses only group, so a section has its
+/// own bars. The opening `||` is spaced on its left and tight against the
+/// operator (a right section) or the operand (a left section); the closing
+/// `||` is the next one at the same depth, tight against what precedes it.
+/// `|| -1` stays a closure that takes nothing: its bars are spaced and no
+/// `||` closes it. The parameter is the first of `x`, `y`, `z`, `v` the
+/// section does not name.
+pub fn rewrite_sections(toks: &[Token]) -> Result<Vec<Token>, JuxtError> {
+    if toks.iter().filter(|t| is_bars(t)).count() < 2 || toks.iter().any(|t| t.is_kw("macro_rules")) {
+        return Ok(toks.to_vec());
+    }
+    let mut out: Vec<Token> = Vec::with_capacity(toks.len() + 8);
+    let body = in_macro_body(toks);
+    let mut i = 0usize;
+    while i < toks.len() {
+        let t = &toks[i];
+        if body[i] {
+            out.push(t.clone());
+            i += 1;
+            continue;
+        }
+        let spaced_left = i == 0 || toks[i - 1].span.hi < t.span.lo || matches!(toks[i - 1].kind, Tk::Open(_));
+        let opens = is_bars(t) && spaced_left && i + 1 < toks.len() && toks[i + 1].span.lo == t.span.hi;
+        if !opens {
+            out.push(t.clone());
+            i += 1;
+            continue;
+        }
+        // The closing `||`: the next at this depth.
+        let mut d = 0i32;
+        let mut close = None;
+        for j in (i + 1)..toks.len() {
+            match toks[j].kind {
+                Tk::Open(_) => d += 1,
+                Tk::Close(_) => {
+                    d -= 1;
+                    if d < 0 {
+                        break;
+                    }
+                }
+                _ if d == 0 && is_bars(&toks[j]) => {
+                    close = Some(j);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let Some(c) = close else {
+            out.push(t.clone());
+            i += 1;
+            continue;
+        };
+        let inner = &toks[(i + 1)..c];
+        let right = is_section_op(&inner[0]) && inner.len() > 1;
+        let last = &inner[inner.len() - 1];
+        let left = !right && inner.len() > 1 && is_section_op(last) && last.span.hi == toks[c].span.lo;
+        if !right && !left {
+            out.push(t.clone());
+            i += 1;
+            continue;
+        }
+        if toks[c - 1].span.hi != toks[c].span.lo {
+            return Err(JuxtError {
+                msg: "a section's closing `||` is tight against what precedes it, `||+ 1||`".to_string(),
+                span: toks[c].span,
+            });
+        }
+        let names: Vec<&str> = inner.iter().filter(|t| t.kind == Tk::Ident).map(|t| t.text.as_str()).collect();
+        let param = ["x", "y", "z", "v"].into_iter().find(|n| !names.contains(n)).unwrap_or("__hrs_x");
+        let mk = |kind: Tk, text: &str, at: u32| Token {
+            ctx: t.ctx,
+            kind,
+            span: Span { lo: at, hi: at },
+            text: text.to_string(),
+            line_start: None,
+            line: t.line,
+            synthetic: true,
+            dollar: false,
+            tilde: false,
+        };
+        let lo = t.span.lo;
+        out.push(mk(Tk::Open('('), "(", lo));
+        out.push(mk(Tk::Punct, "|", lo));
+        out.push(mk(Tk::Ident, param, lo));
+        out.push(mk(Tk::Punct, "|", lo));
+        if right {
+            // The operand sits tight before the operator, so the spacing
+            // check reads `x+ 1` as `x + 1` would be read.
+            out.push(mk(Tk::Ident, param, inner[0].span.lo));
+            out.extend(inner.iter().cloned());
+        } else {
+            let mut body: Vec<Token> = inner.to_vec();
+            if let Some(f) = body.first_mut() {
+                f.synthetic = true;
+            }
+            out.extend(body);
+            out.push(mk(Tk::Ident, param, last.span.hi));
+        }
+        out.push(mk(Tk::Close(')'), ")", toks[c].span.hi));
+        i = c + 1;
+    }
+    Ok(out)
 }
 
 /// A `use` declaration: `use a.b.*`, `pub use …`, `pub(crate) use …`. The one
@@ -694,6 +1051,12 @@ fn apply_region(toks: &[Token], from: usize, to: usize, out: &mut Vec<(usize, Jx
     let mut i = from;
     while i < to {
         rep_fixups(toks, i, to, out);
+        // A prefix at the head binds after the call (`-fun x` is `-fun(x)`):
+        // it is stepped over, and what follows is the head.
+        if is_prefix_op(&toks[i]) {
+            i += 1;
+            continue;
+        }
         let Some(head_end) = atom_end(toks, i, to) else {
             i += 1;
             continue;
@@ -701,10 +1064,10 @@ fn apply_region(toks: &[Token], from: usize, to: usize, out: &mut Vec<(usize, Jx
         // A repetition `$( .. )*` as a head: its body is Harsh -- statements
         // or expressions -- and is applied to on its own.
         if toks[i].kind == Tk::Punct && toks[i].text == "$" && i + 1 < head_end && toks[i + 1].kind == Tk::Open('(') {
-            let close = (i + 2..head_end).rev().find(|&k| toks[k].kind == Tk::Close(')')).unwrap_or(head_end - 1);
+            let close = ((i + 2)..head_end).rev().find(|&k| toks[k].kind == Tk::Close(')')).unwrap_or(head_end - 1);
             let mut seg = i + 2;
             let mut d = 0i32;
-            for k in i + 2..close {
+            for k in (i + 2)..close {
                 match toks[k].kind {
                     Tk::Open(_) => d += 1,
                     Tk::Close(_) => d -= 1,
@@ -804,9 +1167,13 @@ fn apply_region(toks: &[Token], from: usize, to: usize, out: &mut Vec<(usize, Jx
         // The unit value `()` is a group too, and the one that must be wrapped
         // however many arguments there are: `f ()` is `f(())`.
         let is_unit = |a: usize, b: usize| toks[a].kind == Tk::Open('(') && b - a == 2;
-        // An argument that starts with a group is that group: `f (x)..` is
-        // `f(x)..`, as `hrs-from` writes it (`min <- min (a - b)..`).
-        let is_group = |a: usize, _b: usize| toks[a].kind == Tk::Open('(');
+        // An argument is a group only when its `(` closes at the argument's
+        // end. Parentheses only group (the user's ruling, 2026-12-01): an
+        // argument that starts with a group and goes on -- `(a)..(b)`,
+        // `(v)[0]`, `(add 10)$`, `(f s).0` -- is one atom and keeps every
+        // token. (It was taken for a group from its first `(`, which lost
+        // the wrong tokens: `g (a)..(b)` was `g(a)..b`.)
+        let is_group = |a: usize, b: usize| whole_group(toks, a, b);
         let single_group = args.len() == 1
             && is_group(args[0].0, args[0].1)
             && !is_unit(args[0].0, args[0].1)
@@ -833,13 +1200,13 @@ fn apply_region(toks: &[Token], from: usize, to: usize, out: &mut Vec<(usize, Jx
             }
             // The open group's inside is Harsh too: `Some (if toks <- get c:`.
             apply_region(toks, last_open + 1, to, out);
-            for (a, b) in &args[..args.len() - 1] {
+            for (a, b) in &args[..(args.len() - 1)] {
                 if is_group(*a, *b) && !is_unit(*a, *b) && !has_top_comma(toks, a + 1, b - 1) {
                     out.push((*a, Jx::Drop));
                     out.push((*b - 1, Jx::Drop));
                 }
             }
-            for (a, b) in &args[..args.len() - 1] {
+            for (a, b) in &args[..(args.len() - 1)] {
                 if is_group(*a, *b) {
                     split_group(toks, a + 1, b - 1, out);
                 } else {
@@ -1147,6 +1514,11 @@ pub fn regions(toks: &[Token], stmt_block: bool, is_header: bool) -> Vec<(usize,
                 }
             }
             if k < sig.len() && (toks[sig[k]].is_kw("struct") || toks[sig[k]].is_kw("union")) {
+                // No name: nothing to apply, and rustc names the error
+                // (`pub struct` alone panicked here; found by 0.13's fuzzing).
+                if k + 1 >= sig.len() {
+                    return Vec::new();
+                }
                 // Past the name and its generics.
                 let mut j = k + 2;
                 if j < sig.len() && toks[sig[j]].kind == Tk::Lt {
@@ -1269,6 +1641,322 @@ pub fn check(toks: &[Token], stmt_block: bool, is_header: bool) -> Result<(), Ju
     }
     for (a, b) in regions(toks, stmt_block, is_header) {
         check_region(toks, a, b)?;
+        check_spacing(toks, a, b, is_header)?;
+    }
+    Ok(())
+}
+
+/// Rust's binding power of a binary operator at `k`, loosest first; `None`
+/// when the token is not a binary operator there -- a prefix, a closure's
+/// bar, a generic list's angle. Juxtaposition (25) binds tighter than every
+/// one, the chain `<-` (20) tighter than the rest, then a prefix (15).
+fn binop_prec(toks: &[Token], a: usize, k: usize) -> Option<u8> {
+    let t = &toks[k];
+    let operand_before = k > a && ends_operand(&toks[k - 1]);
+    let p = match t.kind {
+        Tk::LArrow => 20,
+        Tk::DotDot => 4,
+        // `<` and `>` are a comparison or a generic list's brackets --
+        // `.<Vec<u8>>` -- and only the comparison is an operator. Written
+        // tight, `a<b` is left to rustc: a generic list is tight too.
+        Tk::Lt | Tk::Gt => {
+            if (k > a && toks[k - 1].kind == Tk::Dot) || (t.kind == Tk::Gt && closes_turbofish(toks, a, k + 1)) || in_turbofish(toks, a, k)
+                || (a..k).any(|j| toks[j].kind == Tk::Ident && matches!(toks[j].text.as_str(), "impl" | "struct" | "enum" | "trait" | "type" | "union" | "fn"))
+                || in_type_position(toks, a, k)
+            {
+                return None;
+            }
+            7
+        }
+        Tk::Ident if t.text == "as" => 14,
+        Tk::Punct => match t.text.as_str() {
+            "||" => 5,
+            "&&" => 6,
+            "==" | "!=" | "<=" | ">=" => 7,
+            "^" => 9,
+            "&" => 10,
+            "<<" | ">>" => 11,
+            "+" | "-" => 12,
+            "*" | "/" | "%" => 13,
+            _ => return None,
+        },
+        _ => return None,
+    };
+    // `&`, `&&`, `-`, `*` are binary only after an operand, and not when they
+    // start an argument (`f -1`, `fun &x`).
+    if t.kind == Tk::Punct && !operand_before {
+        return None;
+    }
+    if t.kind == Tk::Punct && prefixed_atom_end(toks, k, toks.len()).is_some() {
+        return None;
+    }
+    Some(p)
+}
+
+/// Is `toks[k]` the `!` of a macro's name, tight after it: `vec!`?
+fn is_macro_bang(toks: &[Token], a: usize, k: usize) -> bool {
+    let t = &toks[k];
+    t.kind == Tk::Punct && t.text == "!" && !t.tilde && k > a && toks[k - 1].kind == Tk::Ident && toks[k - 1].span.hi == t.span.lo
+}
+
+/// Does `t` end an operand -- a name, a literal, a closer?
+fn ends_operand(t: &Token) -> bool {
+    match t.kind {
+        Tk::Ident => !NOT_CALLABLE.contains(&t.text.as_str()) || t.text == "await",
+        Tk::Int | Tk::Float | Tk::Str | Tk::Char | Tk::TupleIdx | Tk::Close(_) | Tk::Lifetime => true,
+        Tk::Punct => t.text == "?" || t.text == "$",
+        _ => false,
+    }
+}
+
+/// A boundary no operand reaches over.
+fn is_boundary(t: &Token) -> bool {
+    match t.kind {
+        Tk::Comma | Tk::Semi | Tk::Colon | Tk::FatArrow | Tk::Eq | Tk::PipeFwd | Tk::PipeBack | Tk::Backslash | Tk::Hash => true,
+        // A pattern's binding, `v @ 1..=5`.
+        Tk::Punct if t.text == "@" => true,
+        Tk::Ident => NOT_CALLABLE.contains(&t.text.as_str()) && !matches!(t.text.as_str(), "mut" | "as" | "await"),
+        Tk::Punct => matches!(
+            t.text.as_str(),
+            "|" | "->" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=" | "&=" | "|=" | "<<=" | ">>="
+        ),
+        _ => false,
+    }
+}
+
+/// One operand of the operator at `k`, by precedence: the tokens that bind
+/// before it, walking left (`dir < 0`) or right. Returns its span of token
+/// indexes and whether a space separates two of its parts at its own level.
+fn operand(toks: &[Token], a: usize, b: usize, k: usize, p: u8, left: bool) -> (usize, usize, bool) {
+    let mut lo = k;
+    let mut hi = k + 1;
+    let mut gap = false;
+    if left {
+        let mut j = k;
+        while j > a {
+            let t = &toks[j - 1];
+            let start = match t.kind {
+                Tk::Close('}') => break,
+                Tk::Close(_) => match open_of(toks, a, j - 1) {
+                    Some(o) => o,
+                    None => break,
+                },
+                Tk::Open(_) => break,
+                _ if is_boundary(t) => break,
+                _ => {
+                    if let Some(q) = binop_prec(toks, a, j - 1) {
+                        if q < p {
+                            break;
+                        }
+                    } else if is_prefix_op(t) && 15 <= p && !(j - 1 > a && ends_operand(&toks[j - 2])) {
+                        // A prefix at the head binds after the chain: `-x<-abs$`
+                        // is `-(x.abs())`. One that starts an argument is part
+                        // of the call: `fun &x<-len$`.
+                        break;
+                    }
+                    j - 1
+                }
+            };
+            if j < k && toks[j].span.lo > toks[j - 1].span.hi && !toks[j].synthetic {
+                gap = true;
+            }
+            j = start;
+            lo = j;
+        }
+        (lo, k, gap)
+    } else {
+        let mut j = k + 1;
+        while j < b {
+            let t = &toks[j];
+            let next = match t.kind {
+                Tk::Open('{') => break,
+                Tk::Open(_) => match matching_close_idx(toks, j, b) {
+                    Some(c) => c + 1,
+                    None => break,
+                },
+                Tk::Close(_) => break,
+                _ if is_boundary(t) => break,
+                _ => {
+                    if let Some(q) = binop_prec(toks, a, j) {
+                        if q <= p {
+                            break;
+                        }
+                    }
+                    j + 1
+                }
+            };
+            if j > k + 1 && toks[j].span.lo > toks[j - 1].span.hi && !toks[j].synthetic {
+                gap = true;
+            }
+            j = next;
+            hi = j;
+        }
+        (k + 1, hi, gap)
+    }
+}
+
+/// The `(` of the group whose `)` is at `c`.
+fn open_of(toks: &[Token], a: usize, c: usize) -> Option<usize> {
+    let mut d = 0i32;
+    let mut j = c + 1;
+    while j > a {
+        j -= 1;
+        match toks[j].kind {
+            Tk::Close(_) => d += 1,
+            Tk::Open(_) => {
+                d -= 1;
+                if d == 0 {
+                    return Some(j);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Spacing agrees with precedence (the user's ruling, 2026-12-02): Rust's
+/// precedence decides the meaning, and a line whose spacing says otherwise is
+/// refused. An operator written tight binds, to the eye, before what is
+/// spaced around it; when one of its operands holds a space -- a call, or a
+/// spaced operator binding tighter -- the eye and the compiler disagree:
+/// `fun x+1` is `fun(x) + 1`, `0..n - 1` is `0..(n - 1)`, `take 0..3` is
+/// `take(0)..3`. Equal spacing never misleads: `0..n-1`, `2 + fun x - 1`.
+fn check_spacing(toks: &[Token], a: usize, b: usize, is_header: bool) -> Result<(), JuxtError> {
+    // A macro's brace body is its DSL's, `view! { <input /> }`: not judged.
+    let mut skip_to = a;
+    for k in a..b {
+        if k < skip_to {
+            continue;
+        }
+        let t = &toks[k];
+        if t.kind == Tk::Open('{') && k > a && toks[k - 1].kind == Tk::Punct && toks[k - 1].text == "!" {
+            if let Some(c) = matching_close_idx(toks, k, b) {
+                skip_to = c + 1;
+                continue;
+            }
+        }
+        if t.synthetic {
+            continue;
+        }
+        // A unary minus stands against what it negates (the user, 2026-12-06):
+        // `x + - y`, `x - - y`, `let z = - y`, `(- 1)` are refused, `-y`. The
+        // space carries no meaning and reads as a binary minus missing its
+        // left side, beside `<-` and the reserved `<<-`. A minus after an
+        // operand is binary, spaced or tight; a section's (`||- 1||`) has
+        // its operand written in by then. Supersedes "`(- 1)` is `-1`"
+        // (2026-12-03).
+        if t.kind == Tk::Punct
+            && t.text == "-"
+            && (k == a || !ends_operand(&toks[k - 1]))
+            && k + 1 < b
+            && toks[k + 1].span.lo > t.span.hi
+            && !is_boundary(&toks[k + 1])
+            && !matches!(toks[k + 1].kind, Tk::Close(_))
+        {
+            let end = atom_end(toks, k + 1, b).unwrap_or(k + 2).min(b);
+            let operand = show_source(&toks[(k + 1)..end]);
+            return Err(JuxtError {
+                msg: format!("`- {operand}`: a unary minus stands against what it negates, `-{operand}`"),
+                span: Span { lo: t.span.lo, hi: toks[k + 1].span.hi },
+            });
+        }
+        let Some(p) = binop_prec(toks, a, k) else { continue };
+        // `<<-` is reserved, for a bind a later Harsh may have (the user,
+        // 2026-12-06): until 0.14 `x <<- 1` was `x << -1`, a shift by a
+        // negative, and it must not change meaning after 1.0. However it is
+        // spaced, the three characters together are refused.
+        if t.text == "<<" && toks.get(k + 1).map_or(false, |n| n.kind == Tk::Punct && n.text == "-" && n.span.lo == t.span.hi && !n.synthetic) {
+            let l = show_source(&toks[(k - 1).max(a)..k]);
+            return Err(JuxtError {
+                msg: format!("`<<-` is reserved for a future binding form; a shift by a negative is written `{l} << -…`, spaced, the `-` against its operand"),
+                span: Span { lo: t.span.lo, hi: toks[k + 1].span.hi },
+            });
+        }
+        // `<<` and `>>` may close nested generic lists, `.<Vec<Vec<u8>>>`.
+        // A header's angles are its types', `fn f (v: &[&'a T]) -> Option<(Vec<&'a T>, usize)>:`.
+        if matches!(t.text.as_str(), "<<" | ">>") || (is_header && matches!(t.kind, Tk::Lt | Tk::Gt)) {
+            continue;
+        }
+        let tight_l = k > a && toks[k - 1].span.hi == t.span.lo && !is_boundary(&toks[k - 1]) && !matches!(toks[k - 1].kind, Tk::Open(_));
+        let tight_r = k + 1 < b && toks[k + 1].span.lo == t.span.hi && !is_boundary(&toks[k + 1]) && !matches!(toks[k + 1].kind, Tk::Close(_));
+        let range = t.kind == Tk::DotDot;
+        // A range may lack a bound: `..n`, `1..`. Every other operator is
+        // tight on both sides to count.
+        let has_l = k > a && ends_operand(&toks[k - 1]);
+        let has_r = k + 1 < b && !is_boundary(&toks[k + 1]) && !matches!(toks[k + 1].kind, Tk::Close(_));
+        let tight = if range { (has_l || has_r) && (!has_l || tight_l) && (!has_r || tight_r) } else { tight_l && tight_r };
+        // An operator is tight on both sides or spaced on both (the user,
+        // 2026-12-03, as for `<-`): `f x+ 1` looks like `f(x + 1)` and is
+        // `f(x) + 1`. Space on the left only, `a -b`, starts an argument and
+        // never reaches here. `<-` has its own message, in layout.
+        if !tight && has_l && has_r && tight_l != tight_r && t.kind == Tk::Punct || (!tight && has_l && has_r && tight_l != tight_r && matches!(t.kind, Tk::Lt | Tk::Gt)) {
+            if t.kind == Tk::LArrow || toks[k - 1].synthetic || toks[k + 1].synthetic {
+                continue;
+            }
+            let op = t.text.as_str();
+            let l = show_source(&toks[(k - 1)..k]);
+            let mut s = k + 1;
+            while s + 1 < b && is_prefix_op(&toks[s]) {
+                s += 1;
+            }
+            let r_end = atom_end(toks, s, b).unwrap_or(s + 1).min(b);
+            let r = show_source(&toks[(k + 1)..r_end]);
+            let msg = if tight_l {
+                format!("`{l}{op} {r}`: an operator is tight on both sides or spaced on both, `{l}{op}{r}` or `{l} {op} {r}`")
+            } else {
+                format!("`{l} {op}{r}`: an operator is tight on both sides or spaced on both, `{l}{op}{r}` or `{l} {op} {r}`")
+            };
+            return Err(JuxtError { msg, span: t.span });
+        }
+        if !tight {
+            continue;
+        }
+        // `flags&mask` is bit-and, tight like `a-b` and `a*b` (the user,
+        // 2026-12-03; refused for a day): only `flags &mask` passes a
+        // reference.
+        let (ll, lh, lgap) = if tight_l { operand(toks, a, b, k, p, true) } else { (k, k, false) };
+        // `<-`'s right side is a method and its own arguments.
+        let (rl, rh, rgap) = if tight_r && t.kind != Tk::LArrow { operand(toks, a, b, k, p, false) } else { (k + 1, (k + 2).min(b), false) };
+        if !lgap && !rgap {
+            continue;
+        }
+        let op = t.text.as_str();
+        let l = show_source(&toks[ll..lh]);
+        let r = show_source(&toks[rl..rh]);
+        let whole = format!("{l}{op}{r}");
+        let fix = if lgap && rgap {
+            format!("`({l}){op}({r})`")
+        } else if lgap {
+            // The last part of the left operand goes with the operator in the
+            // reading the eye suggests: `take (0..3)`.
+            let mut last = lh;
+            let mut j = lh;
+            while j > ll {
+                j -= 1;
+                if toks[j].span.hi < toks[j + 1].span.lo {
+                    last = j + 1;
+                    break;
+                }
+            }
+            let head = show_source(&toks[ll..last]);
+            let tail = show_source(&toks[last..lh]);
+            // Only after a call: its last argument may be what was meant.
+            if last > ll && ends_operand(&toks[last - 1]) {
+                format!("`({l}){op}{r}`, or `{head} ({tail}{op}{r})`")
+            } else {
+                format!("`({l}){op}{r}`")
+            }
+        } else {
+            format!("`{l}{op}({r})`")
+        };
+        let spaced = if range { String::new() } else { format!(", or space the `{op}`, `{l} {op} {r}`") };
+        return Err(JuxtError {
+            msg: format!(
+                "the spacing contradicts precedence: in `{whole}`, the tight `{op}` binds last; isolate what goes together, {fix}{spaced}"
+            ),
+            span: t.span,
+        });
     }
     Ok(())
 }
@@ -1285,40 +1973,65 @@ fn check_region(toks: &[Token], a: usize, b: usize) -> Result<(), JuxtError> {
                 check_region(toks, i + 1, c)?;
             }
         }
+        if is_prefix_op(&toks[i]) {
+            i += 1;
+            continue;
+        }
         let Some(head_end) = atom_end(toks, i, b) else {
             i += 1;
             continue;
         };
+        // An index or a group inside the atom is a region too: `v[x..h a]`,
+        // `x..(f 0..g y)`.
+        {
+            let mut k = i + 1;
+            while k < head_end {
+                if matches!(toks[k].kind, Tk::Open('[') | Tk::Open('(')) {
+                    if let Some(c) = matching_close_idx(toks, k, head_end) {
+                        check_region(toks, k + 1, c)?;
+                        k = c + 1;
+                        continue;
+                    }
+                }
+                k += 1;
+            }
+        }
         // A `~` call's stream is its macro's (3.1.1): the `!` rules below
         // never judge it. Found 2026-09-22: `filled~ [0u8; 2]` and the
         // guide's own `pair~ (1, 2)` were refused on the raw path the editor
         // and the formatter's guard read.
+        // Is the atom at `i` an argument of what precedes it, or a head?
+        let prev_k = (a..i).rev().find(|&k| !toks[k].is_comment());
+        let prev = prev_k.map(|k| &toks[k]);
+        // After a prefix that starts an argument (`g -1`, `f &x`) the atom is
+        // that argument.
+        // A macro's `!` is a callee too (found 2026-12-06: `vec! -3.0 4.0`
+        // was refused, though `vec! -x 4` and `f -3.0 4.0` were not).
+        let prefixed_arg = prev_k.map_or(false, |pk| is_prefix_op(&toks[pk]) && pk > a && (ends_operand(&toks[pk - 1]) || is_macro_bang(toks, a, pk - 1)) && prefixed_atom_end(toks, pk, b).is_some());
+        let is_arg = prefixed_arg || prev.map_or(false, |p| match p.kind {
+            Tk::Ident => !NOT_CALLABLE.contains(&p.text.as_str()),
+            Tk::Int | Tk::Float | Tk::Str | Tk::Char | Tk::TupleIdx | Tk::Close(_) => true,
+            Tk::Punct => p.text == "!" || p.text == "$" || (p.text == ">>" && closes_turbofish(toks, a, i)),
+            // The `>` of a turbofish ends its atom: `f.<u8> 1 2` applies
+            // (found 2026-10-04). A comparison's `>` does not.
+            Tk::Gt => closes_turbofish(toks, a, i),
+            _ => false,
+        });
+        let applied = head_end < b && atom_end(toks, head_end, b).is_some();
         // A literal cannot be applied (ruled 2026-09-22, A3): `x = 1 b` was
         // `1(b)`, and `assert_eq! a + 1 b` was `assert_eq!(a) + 1(b)`, both
         // silently. A literal is a head -- not an argument -- when what
         // precedes it does not end an atom: an operator, `=`, a keyword, an
         // opener, or nothing.
-        if matches!(toks[i].kind, Tk::Int | Tk::Float | Tk::Str | Tk::Char) && head_end < b && atom_end(toks, head_end, b).is_some() {
-            let prev = (a..i).rev().find(|&k| !toks[k].is_comment()).map(|k| &toks[k]);
-            let is_arg = prev.map_or(false, |p| match p.kind {
-                Tk::Ident => !NOT_CALLABLE.contains(&p.text.as_str()),
-                Tk::Int | Tk::Float | Tk::Str | Tk::Char | Tk::TupleIdx | Tk::Close(_) => true,
-                Tk::Punct => p.text == "!" || p.text == "$" || (p.text == ">>" && closes_turbofish(toks, a, i)),
-                // The `>` of a turbofish ends its atom: `f.<u8> 1 2` applies
-                // (found 2026-10-04). A comparison's `>` does not.
-                Tk::Gt => closes_turbofish(toks, a, i),
-                _ => false,
+        if matches!(toks[i].kind, Tk::Int | Tk::Float | Tk::Str | Tk::Char) && applied && !is_arg {
+            let next = &toks[head_end];
+            return Err(JuxtError {
+                msg: format!(
+                    "a literal cannot be applied: `{} {}`; if the literal ends an argument that has an operator in it, isolate that argument in parentheses, as in `(a + 1) b`",
+                    toks[i].text, next.text
+                ),
+                span: next.span,
             });
-            if !is_arg {
-                let next = &toks[head_end];
-                return Err(JuxtError {
-                    msg: format!(
-                        "a literal cannot be applied: `{} {}`; if the literal ends an argument that has an operator in it, isolate that argument in parentheses, as in `(a + 1) b`",
-                        toks[i].text, next.text
-                    ),
-                    span: next.span,
-                });
-            }
         }
         let is_macro = head_end > a && toks[head_end - 1].text == "!" && !toks[head_end - 1].tilde;
         // A macro applied to one array literal and nothing else is Rust's
@@ -1330,7 +2043,7 @@ fn check_region(toks: &[Token], a: usize, b: usize) -> Result<(), JuxtError> {
             if let Some(c) = matching_close_idx(toks, head_end, b) {
                 if !(c + 1 < b && atom_end(toks, c + 1, b).is_some()) {
                     let name = toks[head_end - 2].text.clone();
-                    let repeat = toks[head_end + 1..c].iter().any(|t| t.kind == Tk::Semi);
+                    let repeat = toks[(head_end + 1)..c].iter().any(|t| t.kind == Tk::Semi);
                     let want = if repeat {
                         format!("Rust's `{name}![x; n]` is `{name}! {{ x; n }}` in Harsh")
                     } else if c == head_end + 1 {
@@ -1460,7 +2173,8 @@ fn tuple_struct_fixups(toks: &[Token], out: &mut Vec<(usize, Jx)>) {
     let stop = sig.iter().find(|&&i| i >= e && toks[i].kind == Tk::Open('[')).copied().unwrap_or(toks.len());
     while e < stop {
         match atom_end(toks, e, stop) {
-            Some(n) if toks[e].kind != Tk::Punct => {
+            // A prefixed argument after the tail's `)`: `f (P\ x = 1) &t`.
+            Some(n) if toks[e].kind != Tk::Punct || prefixed_atom_end(toks, e, toks.len()).is_some() => {
                 args.push((e, n));
                 e = n;
             }
@@ -1536,6 +2250,23 @@ fn type_app_fixups(toks: &[Token], regs: &[(usize, usize)], out: &mut Vec<(usize
 /// The fixups for a run of atoms that are the *rest* of an argument list
 /// (the `, ` and `)` written by the caller): commas between the atoms,
 /// each group's isolating parens dropped, each argument's inside applied.
+/// Is this one line of Harsh exactly one atom -- `v[0]`, `(f s).0`,
+/// `(add 10)$`, `(g a)..b`, `1..(split n)` -- so that, as an argument, it
+/// needs no isolating parens? The converter asks it of what it wrote
+/// (2026-12-01: no unnecessary parens either way of the round trip).
+pub fn is_one_atom(src: &str) -> bool {
+    let Ok(toks) = crate::lex::lex(src) else { return false };
+    let toks: Vec<Token> = toks.into_iter().filter(|t| !t.is_comment()).collect();
+    // `f$` is one atom once its `$` is the `()` it stands for.
+    let Ok(toks) = rewrite_dollar(&toks) else { return false };
+    if toks.is_empty() {
+        return false;
+    }
+    // A range is never an atom (2026-12-02): `take (0..3)`, `drain (..=e)`.
+    // A prefix and its atom are one: `fun &x`, `f -1`, `f &mut v`.
+    atom_end(&toks, 0, toks.len()) == Some(toks.len())
+}
+
 pub fn args_only(toks: &[Token]) -> Vec<(usize, Jx)> {
     let mut out = Vec::new();
     let mut args: Vec<(usize, usize)> = Vec::new();
@@ -1546,7 +2277,8 @@ pub fn args_only(toks: &[Token]) -> Vec<(usize, Jx)> {
             continue;
         }
         match atom_end(toks, e, toks.len()) {
-            Some(n) if toks[e].kind != Tk::Punct => {
+            // A prefixed argument after the tail's `)`: `f (P\ x = 1) &t`.
+            Some(n) if toks[e].kind != Tk::Punct || prefixed_atom_end(toks, e, toks.len()).is_some() => {
                 args.push((e, n));
                 e = n;
             }
@@ -1558,7 +2290,7 @@ pub fn args_only(toks: &[Token]) -> Vec<(usize, Jx)> {
     }
     let is_unit = |a: usize, b: usize| toks[a].kind == Tk::Open('(') && b - a == 2;
     for (a, b) in &args {
-        if toks[*a].kind == Tk::Open('(') && !is_unit(*a, *b) && !has_top_comma(toks, a + 1, b - 1) {
+        if whole_group(toks, *a, *b) && !is_unit(*a, *b) && !has_top_comma(toks, a + 1, b - 1) {
             out.push((*a, Jx::Drop));
             out.push((*b - 1, Jx::Drop));
             split_group(toks, a + 1, b - 1, &mut out);
@@ -1572,7 +2304,7 @@ pub fn args_only(toks: &[Token]) -> Vec<(usize, Jx)> {
 fn apply_args(toks: &[Token], args: &[(usize, usize)], out: &mut Vec<(usize, Jx)>) {
     let is_unit = |a: usize, b: usize| toks[a].kind == Tk::Open('(') && b - a == 2;
     let single_group = args.len() == 1
-        && toks[args[0].0].kind == Tk::Open('(')
+        && whole_group(toks, args[0].0, args[0].1)
         && !is_unit(args[0].0, args[0].1)
         && !has_top_comma(toks, args[0].0 + 1, args[0].1 - 1);
     if !single_group {
@@ -1584,7 +2316,7 @@ fn apply_args(toks: &[Token], args: &[(usize, usize)], out: &mut Vec<(usize, Jx)
     }
     if args.len() > 1 {
         for (a, b) in args {
-            if toks[*a].kind == Tk::Open('(') && !is_unit(*a, *b) && !has_top_comma(toks, a + 1, b - 1) {
+            if whole_group(toks, *a, *b) && !is_unit(*a, *b) && !has_top_comma(toks, a + 1, b - 1) {
                 out.push((*a, Jx::Drop));
                 out.push((*b - 1, Jx::Drop));
             }
@@ -1635,6 +2367,11 @@ fn grouping_fixups(toks: &[Token], out: &mut Vec<(usize, Jx)>) {
 }
 
 /// The index of the bracket closing the one at `i`, within `[i, end)`.
+/// The argument `a..b` is one parenthesised group: its `(` closes at its end.
+fn whole_group(toks: &[Token], a: usize, b: usize) -> bool {
+    toks[a].kind == Tk::Open('(') && b > a + 1 && matching_close_idx(toks, a, b) == Some(b - 1)
+}
+
 fn matching_close_idx(toks: &[Token], i: usize, end: usize) -> Option<usize> {
     let mut d = 0i32;
     for k in i..end {
@@ -1651,6 +2388,338 @@ fn matching_close_idx(toks: &[Token], i: usize, end: usize) -> Option<usize> {
     }
     None
 }
+
+/// Where a line stands, for finding which function a bare name means: its
+/// module (`first::inner`, or `` at a crate root); the blocks whose `use`
+/// declarations it sees, nearest first, ending at its module's own level --
+/// a module does not see its parent's `use`s, a block sees its enclosing
+/// blocks'; and every `use` of the file, by block then name, as paths.
+/// A block is named by the indices of the header lines that open it.
+#[derive(Default, Debug, Clone)]
+pub struct Scope {
+    pub module: String,
+    pub visible: Vec<String>,
+    pub uses: std::rc::Rc<std::collections::HashMap<(String, String), String>>,
+    /// The globs of each block, `use math.*` as `math`.
+    pub globs: std::rc::Rc<std::collections::HashMap<String, Vec<String>>>,
+}
+
+thread_local! {
+    // The module the file being transpiled is (`a::b`; `` for a crate root),
+    // set by the driver around each file (`set_file_module`).
+    static FILE_MODULES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Name the module the next files transpiled on this thread are; `` again
+/// when done.
+pub fn set_file_module(m: &str) {
+    set_file_modules(&[m.to_owned()]);
+}
+
+pub(crate) fn set_file_modules(modules: &[String]) {
+    FILE_MODULES.with(|f| *f.borrow_mut() = modules.to_vec());
+}
+
+/// The nearest live declaration of a local on a line: its lexical distance,
+/// and the logical line whose `let` bound it -- the line whose partial it
+/// holds. `None` for a value whose count Harsh never knows (a closure's
+/// parameter).
+#[derive(Clone, Copy)]
+struct Local {
+    depth: usize,
+    line: Option<usize>,
+}
+
+struct ClosureBinding {
+    name: String,
+    body: std::ops::Range<u32>,
+    indented: bool,
+}
+
+pub(crate) struct PipeLine {
+    closures: Vec<ClosureBinding>,
+    other_modules: Vec<String>,
+    scope: Scope,
+    locals: std::collections::HashMap<String, Local>,
+}
+
+impl PipeLine {
+    /// A partial belongs to the specific let that produced it. A rebinding
+    /// or a declaration in a sibling scope gets its own history entry.
+    pub(crate) fn rewrite(
+        &self,
+        toks: &[Token],
+        arities: &std::collections::HashMap<String, usize>,
+        history: &mut Vec<Option<usize>>,
+    ) -> Result<Vec<Token>, JuxtError> {
+        let local = |name: &str, pos: u32| {
+            if self.closures.iter().any(|b| b.name == name && b.body.contains(&pos)) {
+                Some((0, None))
+            } else {
+                self.locals.get(name).map(|l| (l.depth, l.line.and_then(|n| history[n])))
+            }
+        };
+        let (tokens, binding) = lower_pipes(toks, arities, &self.scope, &local)?;
+        // A shared Harsh module produces one Rust file for all declaring targets.
+        for other in &self.other_modules {
+            let mut scope = self.scope.clone();
+            scope.module.clone_from(other);
+            let (alternative, bound) = lower_pipes(toks, arities, &scope, &local)?;
+            if bound != binding || !alternative.iter().map(|t| &t.text).eq(tokens.iter().map(|t| &t.text)) {
+                return Err(JuxtError {
+                    span: toks[0].span,
+                    msg: format!("this pipe needs different Rust in shared module contexts `{}` and `{other}`: use an explicit closure or a fully applied call", self.scope.module),
+                });
+            }
+        }
+        history.push(binding.and_then(|(_, arity)| arity));
+        Ok(tokens)
+    }
+}
+
+/// Each logical line's scope -- `lines` are (indentation, tokens) -- for a
+/// file that is the module `set_file_module` named. A line opens a block
+/// when the next is indented deeper; a `use` belongs to the block its line
+/// stands in, so one in `main` is not seen from `other` (ChatGPT's second
+/// review, 0.12.1: function-local `use`s overwrote each other).
+pub(crate) fn pipe_lines(lines: &[(usize, &[Token])]) -> Vec<PipeLine> {
+    let files = FILE_MODULES.with(|f| f.borrow().clone());
+    let file = files.first().map(String::as_str).unwrap_or("");
+    // The open blocks: (indentation of the header, its line, the `mod`'s
+    // name if it is one, whether it is a function's).
+    let mut open: Vec<(usize, usize, Option<String>, bool)> = Vec::new();
+    let mut at = Vec::with_capacity(lines.len());
+    let mut uses = std::collections::HashMap::new();
+    let mut globs: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    // The local values each block binds, in order.
+    let mut bound: std::collections::HashMap<String, Vec<(String, Option<usize>)>> = std::collections::HashMap::new();
+    let key = |open: &[(usize, usize, Option<String>, bool)]| open.iter().map(|(_, i, _, _)| i.to_string()).collect::<Vec<_>>().join("/");
+    for (n, (ind, toks)) in lines.iter().enumerate() {
+        while open.last().map_or(false, |(d, _, _, _)| d >= ind) {
+            open.pop();
+        }
+        // Only a `mod` is a module; an `impl`'s or trait's body calls a
+        // free function by the module's names.
+        let mut m: Vec<&str> = file.split("::").filter(|s| !s.is_empty()).collect();
+        m.extend(open.iter().filter_map(|(_, _, md, _)| md.as_deref()));
+        let module = m.join("::");
+        // Nearest block first, out to the module's own level.
+        let mut visible = Vec::new();
+        for k in (0..=open.len()).rev() {
+            visible.push(key(&open[..k]));
+            if k > 0 && open[k - 1].2.is_some() {
+                break;
+            }
+        }
+        // The locals: the blocks out to the nearest function's body.
+        let mut locals = std::collections::HashMap::new();
+        for (depth, k) in (0..=open.len()).rev().enumerate() {
+            if let Some(names) = bound.get(&visible[depth]) {
+                for (name, line) in names.iter().rev() {
+                    // Parameters enclose the function body. Its own imports
+                    // can hide a parameter; a later let in the body hides those imports.
+                    let parameter = k > 0 && open[k - 1].3 && Some(open[k - 1].1) == *line;
+                    let local_depth = depth + usize::from(parameter);
+                    locals.entry(name.clone()).or_insert(Local { depth: local_depth, line: *line });
+                }
+            }
+            if k == 0 || open[k - 1].3 || open[k - 1].2.is_some() {
+                break;
+            }
+        }
+        let closure_params = closure_parameters(toks);
+        // `use`, `pub use`, `pub(crate) use`, `pub(in a.b) use`.
+        let first = toks.iter().position(|t| {
+            !(t.is_kw("pub") || matches!(t.kind, Tk::Open('(') | Tk::Close(')') | Tk::Dot | Tk::Ident) && !t.is_kw("use"))
+        });
+        let first = first.filter(|&f| toks[f].is_kw("use") && toks[..f].first().map_or(true, |t| t.is_kw("pub")));
+        if let Some(f) = first {
+            let mut entries = Vec::new();
+            use_entries(&toks[(f + 1)..], &mut Vec::new(), &mut entries);
+            for (alias, path) in entries {
+                if alias == "*" {
+                    globs.entry(visible[0].clone()).or_default().push(path);
+                } else {
+                    uses.insert((visible[0].clone(), alias), path);
+                }
+            }
+        }
+        // `let NAME`, `let (a, b)`: the names before the `=` or the type.
+        if toks.first().map_or(false, |t| t.is_kw("let")) {
+            let names = toks[1..]
+                .iter()
+                .take_while(|t| t.kind != Tk::Eq && t.kind != Tk::Colon)
+                .filter(|t| t.kind == Tk::Ident && !t.is_kw("mut") && !t.is_kw("ref"))
+                .map(|t| (t.text.clone(), Some(n)));
+            bound.entry(visible[0].clone()).or_default().extend(names);
+        }
+        if lines.get(n + 1).map_or(false, |(next, _)| next > ind) {
+            // `mod m`, `pub mod m`, `pub(crate) mod m`.
+            let is_mod = toks.iter().position(|t| t.is_kw("mod")).map_or(false, |k| {
+                toks[..k].iter().all(|t| t.is_kw("pub") || matches!(t.kind, Tk::Open('(') | Tk::Close(')') | Tk::Dot | Tk::Ident) && !t.is_kw("fn"))
+            });
+            let name = if is_mod { scope_opened(toks, 0) } else { None };
+            let head = after_modifiers(toks, 0);
+            let fk = toks.get(head).filter(|t| t.is_kw("fn")).map(|_| head);
+            open.push((*ind, n, name, fk.is_some()));
+            // A function's parameters are its body's locals: each name
+            // followed by its type, `x: i32`, `(x: i32)`, `self`.
+            if let Some(fk) = fk {
+                let params = toks[(fk + 2).min(toks.len())..]
+                    .windows(2)
+                    .filter(|w| w[0].kind == Tk::Ident && (w[1].kind == Tk::Colon || w[0].text == "self"))
+                    .map(|w| (w[0].text.clone(), Some(n)))
+                    .collect::<Vec<_>>();
+                bound.entry(key(&open)).or_default().extend(params);
+            }
+            if closure_params.iter().any(|c| c.indented) {
+                bound.entry(key(&open)).or_default().extend(closure_params.iter().filter(|c| c.indented).map(|c| (c.name.clone(), None)));
+            }
+        }
+        let suffix = module.strip_prefix(file).unwrap_or(&module).trim_start_matches("::");
+        let other_modules = files.iter().skip(1).map(|owner| {
+            [owner.as_str(), suffix].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("::")
+        }).collect();
+        at.push((module, visible, locals, closure_params, other_modules));
+    }
+    let uses = std::rc::Rc::new(uses);
+    let globs = std::rc::Rc::new(globs);
+    at.into_iter()
+        .map(|(module, visible, locals, closures, other_modules)| PipeLine {
+            closures, other_modules,
+            scope: Scope { module, visible, uses: uses.clone(), globs: globs.clone() },
+            locals,
+        })
+        .collect()
+}
+
+/// The names a line's closures bind: each `|a, b: T|` head's parameters,
+/// `mut` and `ref` left out, types skipped. A `|` starts a closure where an
+/// operand cannot end before it (a line's start, after `(`, `,`, `=`, an
+/// operator, `move`, `return`); otherwise it is bit-or.
+fn closure_parameters(toks: &[Token]) -> Vec<ClosureBinding> {
+    if !toks.iter().any(|t| t.text == "|") { return Vec::new(); }
+    let owned: Vec<Token> = toks.iter().filter(|t| !t.is_comment()).cloned().collect();
+    let mut heads = std::collections::BTreeMap::new();
+    let mut i = 0;
+    while i < owned.len() {
+        let t = &owned[i];
+        let starts = t.kind == Tk::Punct && t.text == "|" && {
+            match i.checked_sub(1).map(|k| &owned[k]) {
+                None => true,
+                Some(p) => match p.kind {
+                    Tk::Ident => p.is_kw("move") || p.is_kw("return") || p.is_kw("in"),
+                    Tk::Int | Tk::Float | Tk::Str | Tk::Char | Tk::Close(_) => false,
+                    _ => true,
+                },
+            }
+        };
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let Some(end) = closure_params_end(&owned, i, owned.len()) else {
+            i += 1;
+            continue;
+        };
+        heads.insert(i, end);
+        i = end;
+    }
+    let mut names = Vec::new();
+    for (&i, &end) in &heads {
+        // A closure body ends at the enclosing argument/tuple boundary.
+        // Commas in a nested closure's parameter list belong to that head.
+        let mut depth = 0;
+        let mut limit = u32::MAX;
+        let mut j = end;
+        while j < owned.len() {
+            if let Some(&after) = heads.get(&j) { j = after; continue; }
+            let t = &owned[j];
+            match t.kind {
+                Tk::Close(_) | Tk::Comma | Tk::Semi if depth == 0 => { limit = t.span.lo; break; }
+                Tk::Open(_) => depth += 1,
+                Tk::Close(_) => depth -= 1,
+                _ => {}
+            }
+            j += 1;
+        }
+        let body = owned[end - 1].span.hi..limit;
+        let indented = limit == u32::MAX && (end == owned.len() || owned.last().is_some_and(|t| t.kind == Tk::Colon));
+        // Between the bars: a name is a parameter unless it is in a type,
+        // which runs from a `:` to the next comma at depth 0.
+        let mut d = 0i32;
+        let mut in_type = false;
+        for t in &owned[(i + 1)..(end - 1)] {
+            match t.kind {
+                Tk::Open(_) => d += 1,
+                Tk::Close(_) => d -= 1,
+                Tk::Colon if d == 0 => in_type = true,
+                Tk::Comma if d == 0 => in_type = false,
+                Tk::Ident if !in_type && !t.is_kw("mut") && !t.is_kw("ref") => names.push(ClosureBinding { name: t.text.clone(), body: body.clone(), indented }),
+                _ => {}
+            }
+        }
+    }
+    names
+}
+
+/// The names a `use` declaration brings in, as (name, path): `first.scale`,
+/// `first.scale as sc`, `first.{scale, other}`; a glob, `math.*`, as
+/// (`*`, `math`). Returns how many tokens it read.
+fn use_entries(toks: &[Token], prefix: &mut Vec<String>, out: &mut Vec<(String, String)>) -> usize {
+    let base = prefix.len();
+    let mut alias: Option<String> = None;
+    let mut glob = false;
+    let finish = |prefix: &mut Vec<String>, alias: &mut Option<String>, glob: &mut bool, out: &mut Vec<(String, String)>| {
+        if *glob {
+            // A glob is recorded as `*`, the path it opens.
+            if !prefix.is_empty() {
+                out.push(("*".to_string(), prefix.join("::")));
+            }
+        } else if prefix.len() > base && prefix.last().map_or(false, |l| l != "self") {
+            let name = alias.take().unwrap_or_else(|| prefix.last().unwrap().clone());
+            out.push((name, prefix.join("::")));
+        }
+        prefix.truncate(base);
+        *alias = None;
+        *glob = false;
+    };
+    let mut j = 0;
+    while j < toks.len() {
+        let t = &toks[j];
+        if t.is_comment() {
+            j += 1;
+            continue;
+        }
+        if t.is_kw("as") {
+            if let Some(n) = toks.get(j + 1) {
+                alias = Some(n.text.clone());
+                j += 1;
+            }
+        } else if t.kind == Tk::Ident {
+            prefix.push(t.text.clone());
+        } else if t.kind == Tk::Open('{') {
+            j += 1 + use_entries(&toks[(j + 1)..], prefix, out);
+            prefix.truncate(base);
+            alias = None;
+            continue;
+        } else if t.kind == Tk::Close('}') {
+            finish(prefix, &mut alias, &mut glob, out);
+            return j + 1;
+        } else if t.kind == Tk::Comma {
+            finish(prefix, &mut alias, &mut glob, out);
+        } else if t.text == "*" {
+            glob = true;
+        }
+        j += 1;
+    }
+    finish(prefix, &mut alias, &mut glob, out);
+    j
+}
+
+/// How a pipe asks about a bare name: `Some((depth, count))` for a local value
+/// that many blocks out, `count` the partial it holds if any.
+type LocalLookup<'a> = dyn Fn(&str, u32) -> Option<(usize, Option<usize>)> + 'a;
 
 /// The pipes. `|>` fills a function's parameters from the left, `<|` from
 /// the right; when the count reaches the arity the closure disappears and it
@@ -1679,18 +2748,22 @@ fn matching_close_idx(toks: &[Token], i: usize, end: usize) -> Option<usize> {
 ///   is a plain call, so pipes into std and crate functions keep working;
 ///   rustc reports a wrong count. Too many for a known arity is an error here.
 ///
-/// This runs on each logical line before juxtaposition, which then wraps the
-/// emitted runs into calls; the source map and the separator rules never see a
-/// pipe. In the transpiler the arity table is read here and nowhere else;
-/// `columns.rs` reads it too, for the cursor only (GOVERNANCE, 2026-10-12).
-pub fn rewrite_pipes(
+/// This runs on each logical line before juxtaposition (`PipeLine::rewrite`,
+/// called by the layout), which then wraps the emitted runs into calls; the
+/// source map and the separator rules never see a pipe. In the transpiler
+/// the arity table is read here and nowhere else; `columns.rs` reads it too,
+/// for the cursor only (GOVERNANCE, 2026-10-12). It returns the line's
+/// tokens and, for a `let NAME = …` line, the name and the count of the
+/// partial it binds.
+fn lower_pipes(
     toks: &[Token],
     arities: &std::collections::HashMap<String, usize>,
-    partials: &mut std::collections::HashMap<String, usize>,
-) -> Result<Vec<Token>, JuxtError> {
+    scope: &Scope,
+    local: &LocalLookup<'_>,
+) -> Result<(Vec<Token>, Option<(String, Option<usize>)>), JuxtError> {
     // A macro definition's body is token soup, and `$` is its metavariable sigil.
     if toks.iter().any(|t| t.is_kw("macro_rules")) {
-        return Ok(toks.to_vec());
+        return Ok((toks.to_vec(), None));
     }
     // `let NAME = ...` binds whatever partial the line produces.
     let sig: Vec<usize> = (0..toks.len()).filter(|&i| !toks[i].is_comment()).collect();
@@ -1703,25 +2776,36 @@ pub fn rewrite_pipes(
     } else {
         None
     };
-    let mut cx = Pipes { arities, partials, bound, last_remaining: None, group_arity: None };
+    let mut cx = Pipes { arities, local, last_remaining: None, group_arity: None, scope };
     let mut out = Vec::with_capacity(toks.len());
     cx.range(toks, 0, toks.len(), &mut out)?;
-    if let (Some(n), Some(r)) = (&cx.bound, cx.last_remaining) {
-        cx.partials.insert(n.clone(), r);
-    }
-    Ok(out)
+    Ok((out, bound.map(|name| (name, cx.last_remaining))))
 }
 
 struct Pipes<'a> {
     arities: &'a std::collections::HashMap<String, usize>,
-    partials: &'a mut std::collections::HashMap<String, usize>,
-    bound: Option<String>,
+    local: &'a LocalLookup<'a>,
     /// Remaining arity of the last partial emitted at the top level of this
     /// line, so a `let` can bind it.
     last_remaining: Option<usize>,
     /// Arity of the callee just parsed by `callee_and_back` when it was a
     /// parenthesised partial.
     group_arity: Option<usize>,
+    scope: &'a Scope,
+}
+
+/// Every module that needs to see a path segment. Following a re-export
+/// adds its declaring module to the viewers of the exported name. The
+/// preceding segments in the declaration are looked up only by that module.
+struct PathViewer<'a> {
+    module: &'a [String],
+    outer: Option<&'a PathViewer<'a>>,
+}
+
+impl PathViewer<'_> {
+    fn can_see(&self, owner: &[String], within: usize) -> bool {
+        visible_from(owner, within, self.module) && self.outer.map_or(true, |v| v.can_see(owner, within))
+    }
 }
 
 /// One side of a pipe, rendered: a list of atoms, or one wrapped value.
@@ -1797,6 +2881,244 @@ fn expr_lo(toks: &[Token], from: usize, at: usize) -> usize {
 }
 
 impl<'a> Pipes<'a> {
+    /// The arity of the function a pipe's callee names (0.12.1): `Some` when
+    /// the name is proven to be one of the project's functions, `None` when
+    /// Harsh cannot know -- a local value, a function from outside, a method
+    /// -- and the atoms given are the whole call, as for any unknown
+    /// function; an error when two globs bring in different functions of
+    /// the name. The binding comes first, then its arity: the name is looked
+    /// up as Rust looks it up, and only a declaration it reaches lends a
+    /// count (ChatGPT's four reviews of 0.12.0 and 0.12.1 found a guess, an
+    /// import overlooked, a path's ending and a project-wide name each lend
+    /// the wrong one).
+    ///
+    /// Walk blocks from the call outwards. In each block, a visible local
+    /// precedes that block's imports; the module's own items precede its globs.
+    /// Only a bare callee can name a local value. Each import's path is read
+    /// in the scope that declares it.
+    fn arity_of(&self, callee: &[Token]) -> Result<Option<usize>, String> {
+        let mut sig: Vec<&Token> = callee.iter().filter(|t| !t.is_comment()).collect();
+        if let Some(k) = (1..sig.len()).find(|&k| sig[k - 1].kind == Tk::Dot && sig[k].kind == Tk::Lt) {
+            sig.truncate(k - 1);
+        }
+        let is_path = sig.len() % 2 == 1
+            && sig.iter().enumerate().all(|(n, t)| t.kind == if n % 2 == 0 { Tk::Ident } else { Tk::Dot });
+        if !is_path {
+            return Ok(None);
+        }
+        let segs: Vec<&str> = sig.iter().step_by(2).map(|t| t.text.as_str()).collect();
+        let local = if segs.len() == 1 { (self.local)(segs[0], sig[0].span.lo) } else { None };
+        let visible = &self.scope.visible;
+        for (depth, block) in visible.iter().enumerate() {
+            if let Some((local_depth, arity)) = local {
+                if local_depth == depth {
+                    return Ok(arity);
+                }
+            }
+            if let Some(target) = self.scope.uses.get(&(block.clone(), segs[0].to_string())) {
+                return Ok(self.import_arity(target, &segs[1..], &visible[depth..], false));
+            }
+            if depth + 1 == visible.len() {
+                if let Some(a) = self.by_path(&segs) {
+                    return Ok(Some(a));
+                }
+            }
+            if let Some(globs) = self.scope.globs.get(block) {
+                if let Some(a) = self.through_globs(globs, &segs, &visible[depth..])? {
+                    return Ok(Some(a));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Follow an import's leading aliases starting at the declaring block.
+    /// Once an outer alias is followed, names local to the caller cannot
+    /// redirect its target. Cyclic imports have no known project arity.
+    fn import_arity(&self, target: &str, suffix: &[&str], mut visible: &[String], glob: bool) -> Option<usize> {
+        let mut path: Vec<&str> = target.split("::").collect();
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            let head = path[0];
+            let binding = visible.iter().enumerate().find_map(|(depth, block)| {
+                self.scope.uses.get(&(block.clone(), head.to_string())).map(|next| (depth, block, next))
+            });
+            let Some((depth, block, next)) = binding else { break };
+            if !seen.insert((block, head)) {
+                return None;
+            }
+            path.splice(..1, next.split("::"));
+            visible = &visible[depth..];
+        }
+        path.extend_from_slice(suffix);
+        self.find(&path, glob)
+    }
+
+    /// Candidate functions brought in by the globs of this block.
+    fn through_globs(&self, globs: &[String], segs: &[&str], visible: &[String]) -> Result<Option<usize>, String> {
+        let mut found: Vec<(String, usize)> = Vec::new();
+        for g in globs {
+            if let Some(a) = self.import_arity(g, segs, visible, true) {
+                found.push((format!("{}.{}", g.replace("::", "."), segs.join(".")), a));
+            }
+        }
+        match found.first() {
+            None => Ok(None),
+            Some((_, a)) if found.iter().all(|(_, b)| b == a) => Ok(Some(*a)),
+            Some((first, _)) => {
+                let list = found.iter().map(|(p, a)| format!("`{p}` takes {a}")).collect::<Vec<_>>().join(", ");
+                Err(format!(
+                    "`{}` comes in through two globs with different numbers of parameters ({list}), and this pipe can't tell which it calls: name it by its path, `{first}`",
+                    segs.join(".")
+                ))
+            }
+        }
+    }
+
+    /// The arity of the function a path names, read as Rust reads a path:
+    /// `crate.…` from the root, `self.…` and `super.…` from the line's
+    /// module, any other path from the line's module. A path that names
+    /// nothing there is unknown -- an outside crate's, as likely as not.
+    /// Until ChatGPT's third review (0.12.1) any project function whose path
+    /// merely ended the same way was taken, so an unused
+    /// `spare.vendor.stats.max` lent its arity to the `vendor` crate's
+    /// `vendor.stats.max`; and before that a path's last name alone lent one.
+    fn by_path(&self, segs: &[&str]) -> Option<usize> {
+        self.find(segs, false)
+    }
+
+    /// `by_path`, the path brought in by a glob when `glob`: then the
+    /// function must be visible from the line's module, as Rust's glob
+    /// brings in only what it can see (0.13).
+    fn find(&self, segs: &[&str], glob: bool) -> Option<usize> {
+        let module: Vec<String> = self.scope.module.split("::").filter(|s| !s.is_empty()).map(String::from).collect();
+        let abs = self.absolute(&module, segs)?;
+        let viewer = PathViewer { module: &module, outer: None };
+        let viewers = vec![&viewer; abs.len()];
+        self.resolve(abs, &viewers, glob, 0)
+    }
+
+    /// The path `segs`, read in `module`, from the crate root: `crate.…`
+    /// from its root, `self.…` and `super.…` from `module`, the library's
+    /// own name from the library's root (in a binary, 0.13), anything else
+    /// from `module`. `None` for the standard library, never the project.
+    fn absolute(&self, module: &[String], segs: &[&str]) -> Option<Vec<String>> {
+        if matches!(segs.first(), Some(&"std") | Some(&"core") | Some(&"alloc")) {
+            return None;
+        }
+        // A binary beside a library is a crate of its own (0.13): its root is
+        // `#name`, and it reaches the library by the library's name.
+        let bin_root: Vec<String> = module.iter().take(1).filter(|m| m.starts_with('#')).cloned().collect();
+        let mut base: Vec<String> = module.to_vec();
+        let mut rest = segs;
+        match rest.first() {
+            Some(&"crate") => {
+                base = bin_root;
+                rest = &rest[1..];
+            }
+            Some(&"self") => rest = &rest[1..],
+            Some(name) if !bin_root.is_empty() && self.arities.contains_key(&format!("%{name}")) => {
+                base.clear();
+                rest = &rest[1..];
+            }
+            _ => {
+                while rest.first() == Some(&"super") {
+                    base.pop();
+                    rest = &rest[1..];
+                }
+            }
+        }
+        if rest.is_empty() {
+            return None;
+        }
+        base.extend(rest.iter().map(|s| s.to_string()));
+        Some(base)
+    }
+
+    /// The arity of the function at `abs`, a path from the crate root, seen
+    /// from the viewer of each segment. A path that names no function may run through a
+    /// module's `use` -- a re-export, `pub use inner.scale` in `api` makes
+    /// `api.scale` -- or its globs: each step is followed from the module
+    /// that declares it, if its viewers may see it (0.13; until then a
+    /// re-export was unknown). Globs reaching two arities are unknown here
+    /// (rustc names the ambiguity); a cycle is unknown.
+    fn resolve(&self, abs: Vec<String>, viewers: &[&PathViewer<'_>], check_items: bool, guard: usize) -> Option<usize> {
+        if guard > 16 || matches!(abs.first().map(String::as_str), Some("std") | Some("core") | Some("alloc")) {
+            return None;
+        }
+        if check_items {
+            for (n, viewer) in viewers.iter().enumerate() {
+                let key = format!("@::{}", abs[..=n].join("::"));
+                if let Some(&visibility) = self.arities.get(&key) {
+                    if !viewer.can_see(&abs[..n], visibility) { return None; }
+                }
+            }
+        }
+        let key = format!("::{}", abs.join("::"));
+        if let Some(&a) = self.arities.get(&key) {
+            return Some(a);
+        }
+        // The last name first, then each module on the way.
+        for k in (1..=abs.len()).rev() {
+            let module = &abs[..(k - 1)];
+            let at = format!("::{}", module.join("::"));
+            let rest = &abs[k..];
+            let declaration = PathViewer { module, outer: None };
+            let member = PathViewer { module, outer: Some(viewers[k - 1]) };
+            for (path, within) in self.imports(&at, &abs[k - 1]) {
+                if !viewers[k - 1].can_see(module, within) {
+                    continue;
+                }
+                let segs: Vec<&str> = path.split("::").collect();
+                if let Some(mut target) = self.absolute(module, &segs) {
+                    let mut next = vec![&declaration; target.len() - 1];
+                    next.push(&member);
+                    next.extend_from_slice(&viewers[k..]);
+                    target.extend_from_slice(rest);
+                    return self.resolve(target, &next, true, guard + 1);
+                }
+            }
+            let mut found: Vec<usize> = Vec::new();
+            for (path, within) in self.imports(&at, "*") {
+                if !viewers[k - 1].can_see(module, within) {
+                    continue;
+                }
+                let segs: Vec<&str> = path.split("::").collect();
+                if let Some(mut target) = self.absolute(module, &segs) {
+                    let mut next = vec![&declaration; target.len()];
+                    next.push(&member);
+                    next.extend_from_slice(&viewers[k..]);
+                    target.push(abs[k - 1].clone());
+                    target.extend_from_slice(rest);
+                    found.extend(self.resolve(target, &next, true, guard + 1));
+                }
+            }
+            if let Some(&a) = found.first() {
+                return found.iter().all(|&b| b == a).then_some(a);
+            }
+        }
+        None
+    }
+
+    /// The `use`s of the module at `at` (`::a::b`) bringing in `name`
+    /// (`*` for its globs): each path, and how far it is visible.
+    fn imports(&self, at: &str, name: &str) -> Vec<(String, usize)> {
+        let head = format!(">{at}|{name}");
+        if !self.arities.contains_key(&head) {
+            return Vec::new();
+        }
+        let head = format!("{head}|");
+        let mut out: Vec<(String, usize)> = self
+            .arities
+            .keys()
+            .filter_map(|k| k.strip_prefix(&head))
+            .filter_map(|r| r.rsplit_once('|'))
+            .filter_map(|(p, w)| Some((p.to_string(), w.parse().ok()?)))
+            .collect();
+        out.sort();
+        out
+    }
+
     /// Copy `from..to` to `out`, rewriting every pipe expression in it.
     fn range(&mut self, toks: &[Token], from: usize, to: usize, out: &mut Vec<Token>) -> Result<(), JuxtError> {
         let has_pipe = find_pipe(toks, from, to, Tk::PipeFwd, false).is_some()
@@ -1985,13 +3307,10 @@ impl<'a> Pipes<'a> {
     ) -> Result<Side, JuxtError> {
         let _ = toks;
         let name: String = callee.iter().filter(|t| !t.synthetic).map(|t| t.text.as_str()).collect::<Vec<_>>().join("");
-        let last_seg = callee.iter().rev().find(|t| t.kind == Tk::Ident).map(|t| t.text.clone()).unwrap_or_default();
-        let arity = self
-            .group_arity
-            .take()
-            .or_else(|| self.partials.get(&name).copied())
-            .or_else(|| self.arities.get(&name).copied())
-            .or_else(|| self.arities.get(&last_seg).copied());
+        let arity = match self.group_arity.take() {
+            Some(a) => Some(a),
+            None => self.arity_of(&callee).map_err(|msg| JuxtError { msg, span: at })?,
+        };
         let supplied = left.len() + right.len();
         let holes = match arity {
             Some(a) if supplied > a => {
@@ -2166,11 +3485,234 @@ fn collect_constructors(toks: &[Token]) {
 
 /// Parameter counts of every `fn` in a token stream, by name. Arity is the
 /// number of parameters, whichever of Harsh's declaration forms was used.
+/// The stream is a crate's root file; `collect_arities_in` names the module
+/// a file is.
 pub fn collect_arities(toks: &[Token]) -> std::collections::HashMap<String, usize> {
+    collect_arities_in(toks, "")
+}
+
+// The arity table holds three kinds of key (0.12.1, after ChatGPT's review
+// of 0.12.0 found two `scale`s, in two modules, overwriting each other):
+//   `::first::scale` -- the function by its path from the crate root, an
+//                       `impl`'s or trait's type counting as a segment;
+//   `scale`          -- by its bare name, when every `scale` in the project
+//                       has the same arity;
+//   `?scale`         -- when they don't.
+// A pipe reads only the paths (`Pipes::arity_of`): a bare key says nothing
+// of which declaration a name reaches. The bare keys are for the layout's
+// other reader, `columns.rs`, placing the cursor.
+
+/// A fingerprint of what the project's files know of each other: every
+/// function's arity and every declared constructor, in a fixed order.
+pub fn project_fingerprint(arities: &std::collections::HashMap<String, usize>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut a: Vec<_> = arities.iter().collect();
+    a.sort();
+    a.hash(&mut h);
+    let mut c = CONSTRUCTORS.with(|c| c.borrow().clone());
+    c.sort();
+    c.hash(&mut h);
+    h.finish()
+}
+
+/// Record `name`'s arity under its bare name, or mark the name ambiguous.
+fn note_bare(m: &mut std::collections::HashMap<String, usize>, name: &str, n: usize) {
+    let amb = format!("?{name}");
+    if m.contains_key(&amb) {
+        return;
+    }
+    match m.get(name) {
+        Some(&a) if a != n => {
+            m.remove(name);
+            m.insert(amb, 0);
+        }
+        Some(_) => {}
+        None => {
+            m.insert(name.to_string(), n);
+        }
+    }
+}
+
+/// Merge one file's arities into the project's, keeping the bare names
+/// honest: a name two files declare with different arities is ambiguous.
+pub fn merge_arities(
+    into: &mut std::collections::HashMap<String, usize>,
+    from: std::collections::HashMap<String, usize>,
+) {
+    for (k, v) in from {
+        if k.starts_with("::") || k.starts_with('@') || k.starts_with('>') || k.starts_with('%') {
+            into.insert(k, v);
+        } else if let Some(name) = k.strip_prefix('?') {
+            into.remove(name);
+            into.insert(k, 0);
+        } else {
+            note_bare(into, &k, v);
+        }
+    }
+}
+
+/// The module path of a Harsh file, from its path under `src/`:
+/// `first.hrs` and `first/mod.hrs` are `first`, `a/b.hrs` is `a::b`, and a
+/// crate root -- `main.hrs`, `lib.hrs` -- is ``.
+pub fn module_of(rel: &std::path::Path) -> String {
+    module_of_in(rel, false)
+}
+
+/// `module_of` in a project that has a library (`src/lib.hrs`) or not.
+/// Each Cargo target is a crate of its own (0.13; ChatGPT's second review
+/// of 0.12.1): beside a library, `main.hrs` is the root `#main`, and every
+/// binary under `bin/` is `#name` -- `bin/tool.hrs`, `bin/tool/main.hrs`,
+/// with `bin/tool/x.hrs` its module `#name::x` -- so a function of a
+/// binary's never shares a key with the library's (they did, and the file
+/// read last lent its arity). Without a library `main.hrs` stays `` and the
+/// other files are its modules.
+pub fn module_of_in(rel: &std::path::Path, has_lib: bool) -> String {
+    let mut segs: Vec<String> = rel
+        .with_extension("")
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .collect();
+    if segs.first().map(String::as_str) == Some("bin") && segs.len() > 1 {
+        segs.remove(0);
+        if segs.len() > 1 && matches!(segs.last().map(String::as_str), Some("main") | Some("mod")) {
+            segs.pop();
+        }
+        segs[0] = format!("#{}", segs[0]);
+        return segs.join("::");
+    }
+    if segs.len() == 1 && segs[0] == "main" && has_lib {
+        return "#main".to_string();
+    }
+    if matches!(segs.last().map(String::as_str), Some("main") | Some("lib") | Some("mod")) {
+        segs.pop();
+    }
+    segs.join("::")
+}
+
+/// The module or type a line's header opens a scope for: `mod NAME`,
+/// `trait NAME`, `impl … NAME`, `impl … for NAME`. `at` is the line's first
+/// token.
+fn scope_opened(toks: &[Token], at: usize) -> Option<String> {
+    let mut k = at;
+    // `pub`, `pub(crate)`, `unsafe`.
+    loop {
+        if toks.get(k).map_or(false, |t| t.is_kw("pub")) {
+            k += 1;
+            if toks.get(k).map_or(false, |t| t.kind == Tk::Open('(')) {
+                k = atom_end(toks, k, toks.len())?;
+            }
+        } else if toks.get(k).map_or(false, |t| t.is_kw("unsafe")) {
+            k += 1;
+        } else {
+            break;
+        }
+    }
+    let head = toks.get(k)?;
+    if head.is_kw("mod") || head.is_kw("trait") {
+        let n = toks.get(k + 1)?;
+        return (n.kind == Tk::Ident).then(|| n.text.clone());
+    }
+    if !head.is_kw("impl") {
+        return None;
+    }
+    // The type is the last name before a generic list, after `for` if
+    // there is one; the header ends with its line.
+    let mut name = None;
+    let mut d = 0i32;
+    let mut j = k + 1;
+    while j < toks.len() && (j == k + 1 || toks[j].line_start.is_none()) {
+        let t = &toks[j];
+        match t.kind {
+            Tk::Lt => d += 1,
+            Tk::Gt => d -= 1,
+            Tk::Colon if d == 0 => break,
+            _ if t.text == ">>" => d -= 2,
+            _ if t.text == "<<" => d += 2,
+            _ if d == 0 && t.is_kw("for") => name = None,
+            _ if d == 0 && t.is_kw("where") => break,
+            Tk::Ident if d == 0 => name = Some(t.text.clone()),
+            _ => {}
+        }
+        j += 1;
+    }
+    name
+}
+
+/// Paths named by out-of-line module declarations in this source file.
+pub(crate) fn file_modules(toks: &[Token]) -> Vec<Vec<String>> {
+    let starts: Vec<usize> = (0..toks.len()).filter(|&i| toks[i].line_start.is_some() && !toks[i].is_comment()).collect();
+    let mut modules = Vec::new();
+    let mut scope: Vec<(usize, String)> = Vec::new();
+    for (n, &i) in starts.iter().enumerate() {
+        let indent = toks[i].line_start.unwrap();
+        while scope.last().is_some_and(|(d, _)| *d >= indent) { scope.pop(); }
+        let next = starts.get(n + 1).copied().unwrap_or(toks.len());
+        let line = &toks[i..next];
+        let head = after_modifiers(line, 0);
+        if !line.get(head).is_some_and(|t| t.is_kw("mod")) { continue; }
+        let Some(name) = line.get(head + 1).filter(|t| t.kind == Tk::Ident) else { continue };
+        if toks.get(next).and_then(|t| t.line_start).is_some_and(|d| d > indent) {
+            scope.push((indent, name.text.clone()));
+        } else {
+            let mut path: Vec<String> = scope.iter().map(|(_, s)| s.clone()).collect();
+            path.push(name.text.clone());
+            modules.push(path);
+        }
+    }
+    modules
+}
+
+/// `collect_arities` for a file that is module `prefix` (`a::b`, or `` for
+/// a crate root).
+pub fn collect_arities_in(toks: &[Token], prefix: &str) -> std::collections::HashMap<String, usize> {
     collect_constructors(toks);
     let mut m = std::collections::HashMap::new();
+    // The scopes open at this point: (indentation of the header, name, what
+    // it is). A function's body is open too, with no name: what it declares
+    // is not a module's item, never imported nor seen by a glob.
+    let mut scopes: Vec<(usize, String, Opened)> = Vec::new();
+    let prefix_segs: Vec<&str> = prefix.split("::").filter(|s| !s.is_empty()).collect();
     let mut i = 0usize;
     while i < toks.len() {
+        if let (Some(ind), false) = (toks[i].line_start, toks[i].is_comment()) {
+            while scopes.last().map_or(false, |(d, _, _)| *d >= ind) {
+                scopes.pop();
+            }
+            let at_module_level = scopes.iter().all(|(_, _, o)| *o == Opened::Mod);
+            if let Some(s) = scope_opened(toks, i) {
+                let head = after_modifiers(toks, i);
+                let kind = if toks.get(head).map_or(false, |t| t.is_kw("mod")) { Opened::Mod } else { Opened::Type };
+                if kind == Opened::Mod && at_module_level {
+                    let mut module = prefix_segs.clone();
+                    module.extend(scopes.iter().map(|(_, name, _)| name.as_str()));
+                    let vis = visibility(toks, i, head, &module);
+                    module.push(&s);
+                    m.insert(format!("@::{}", module.join("::")), vis);
+                }
+                scopes.push((ind, s, kind));
+            } else if toks.get(after_modifiers(toks, i)).map_or(false, |t| t.is_kw("fn")) {
+                scopes.push((ind, String::new(), Opened::Fn));
+            } else if at_module_level && toks.get(after_modifiers(toks, i)).map_or(false, |t| t.is_kw("use")) {
+                // A module's `use` is one of its items (0.13): another module
+                // reaches the function through it -- a re-export, `pub use
+                // inner.scale` -- and a child's `use super.*` brings it in
+                // with the parent's own items. Recorded with how far it is
+                // visible, under the module it stands in.
+                let mut module: Vec<&str> = prefix_segs.clone();
+                module.extend(scopes.iter().map(|(_, s, _)| s.as_str()));
+                let u = after_modifiers(toks, i);
+                let end = ((u + 1)..toks.len()).find(|&k| toks[k].line_start.is_some()).unwrap_or(toks.len());
+                let vis = visibility(toks, i, u, &module);
+                let mut entries = Vec::new();
+                use_entries(&toks[(u + 1)..end], &mut Vec::new(), &mut entries);
+                let at = format!("::{}", module.join("::"));
+                for (alias, path) in entries {
+                    m.insert(format!(">{at}|{alias}"), 1);
+                    m.insert(format!(">{at}|{alias}|{path}|{vis}"), 0);
+                }
+            }
+        }
         if toks[i].is_kw("fn") && i + 1 < toks.len() && toks[i + 1].kind == Tk::Ident {
             let name = toks[i + 1].text.clone();
             let mut j = i + 2;
@@ -2217,7 +3759,7 @@ pub fn collect_arities(toks: &[Token]) -> std::collections::HashMap<String, usiz
                     if let Some(e) = atom_end(toks, k, toks.len()) {
                         // Each group: one parameter, or several by commas;
                         // `self` counts; an empty group counts nothing.
-                        let inner = &toks[k + 1..e - 1];
+                        let inner = &toks[(k + 1)..(e - 1)];
                         let sig: Vec<&Token> = inner.iter().filter(|t| !t.is_comment()).collect();
                         if !sig.is_empty() {
                             let mut d = 0i32;
@@ -2247,7 +3789,21 @@ pub fn collect_arities(toks: &[Token]) -> std::collections::HashMap<String, usiz
                 }
                 k += 1;
             }
-            m.insert(name, n);
+            let mut path: Vec<&str> = prefix_segs.clone();
+            path.extend(scopes.iter().filter(|(_, _, o)| *o != Opened::Fn).map(|(_, s, _)| s.as_str()));
+            path.push(&name);
+            m.insert(format!("::{}", path.join("::")), n);
+            // A module's own function: how far it is visible, for globs (0.13:
+            // a glob brings in only what it can see, so a private `scale`
+            // behind a second glob is no ambiguity). Its header is the line
+            // the `fn` stands on; `scopes` holds that line's own marker.
+            let enclosing = &scopes[..scopes.len().saturating_sub(1)];
+            if enclosing.iter().all(|(_, _, o)| *o == Opened::Mod) {
+                let line = (0..=i).rev().find(|&q| toks[q].line_start.is_some()).unwrap_or(0);
+                let module = &path[..(path.len() - 1)];
+                m.insert(format!("@::{}", path.join("::")), visibility(toks, line, i, module));
+            }
+            note_bare(&mut m, &name, n);
             i = k;
             continue;
         }
@@ -2256,8 +3812,161 @@ pub fn collect_arities(toks: &[Token]) -> std::collections::HashMap<String, usiz
     m
 }
 
+/// What a scope `collect_arities_in` tracks is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opened {
+    Mod,
+    /// An `impl`'s or a trait's body: its functions are its type's.
+    Type,
+    /// A function's body.
+    Fn,
+}
+
+/// The index of an item's keyword after its modifiers -- `pub`,
+/// `pub(crate)`, `unsafe`, `const`, `async`, `default`, `extern "C"` --
+/// from `at`, the line's first token.
+fn after_modifiers(toks: &[Token], at: usize) -> usize {
+    let mut k = at;
+    loop {
+        let Some(t) = toks.get(k) else { return k };
+        if t.is_kw("pub") {
+            k += 1;
+            if toks.get(k).map_or(false, |t| t.kind == Tk::Open('(')) {
+                k = atom_end(toks, k, toks.len()).unwrap_or(k + 1);
+            }
+        } else if t.is_kw("unsafe") || t.is_kw("const") || t.is_kw("async") || t.is_kw("default") {
+            k += 1;
+        } else if t.is_kw("extern") {
+            k += 1;
+            if toks.get(k).map_or(false, |t| t.kind == Tk::Str) {
+                k += 1;
+            }
+        } else {
+            return k;
+        }
+    }
+}
+
+const PUBLIC_VISIBILITY: usize = usize::MAX;
+
+fn visible_from(owner: &[String], within: usize, viewer: &[String]) -> bool {
+    let owner_crate = owner.first().filter(|m| m.starts_with('#'));
+    let viewer_crate = viewer.first().filter(|m| m.starts_with('#'));
+    within == PUBLIC_VISIBILITY || (owner_crate == viewer_crate && viewer.starts_with(&owner[..within.min(owner.len())]))
+}
+
+/// Public items are visible across crates. Restricted visibility is the
+/// prefix length within the declaring crate, including zero for its root.
+fn visibility(toks: &[Token], line: usize, kw: usize, module: &[&str]) -> usize {
+    let root = usize::from(module.first().map_or(false, |m| m.starts_with('#')));
+    let Some(p) = (line..kw).find(|&k| toks[k].is_kw("pub")) else { return module.len() };
+    if toks.get(p + 1).map_or(true, |t| t.kind != Tk::Open('(')) {
+        return PUBLIC_VISIBILITY;
+    }
+    let inner: Vec<&str> = toks[(p + 2)..kw]
+        .iter()
+        .take_while(|t| t.kind != Tk::Close(')'))
+        .filter(|t| t.kind == Tk::Ident)
+        .map(|t| t.text.as_str())
+        .collect();
+    match inner.as_slice() {
+        ["crate"] => root,
+        ["super"] => module.len().saturating_sub(1).max(root),
+        ["self"] => module.len(),
+        // `pub (in path)`: the path from the item's own module, as Rust reads
+        // it -- `crate`, `self` or `super` first, then `super`s or names --
+        // and it must name the module or one of its ancestors (1.0.0-rc.1,
+        // the user's ruling; until then any path but `in crate.…` was read
+        // as private). Anything else stays private, the safe side.
+        ["in", first, rest @ ..] => {
+            let mut path: Vec<&str> = match *first {
+                "crate" => module[..root].to_vec(),
+                "self" => module.to_vec(),
+                "super" => module[..module.len().saturating_sub(1).max(root)].to_vec(),
+                _ => return module.len(),
+            };
+            for seg in rest {
+                match *seg {
+                    "super" if path.len() > root => {
+                        path.pop();
+                    }
+                    "super" | "crate" | "in" => return module.len(),
+                    "self" => {}
+                    name => path.push(name),
+                }
+            }
+            if module.starts_with(&path) {
+                path.len()
+            } else {
+                module.len()
+            }
+        }
+        _ => module.len(),
+    }
+}
+
 /// Does the last `>` (or `>>`) before `at` close a generic list opened by
 /// `.<` -- Harsh's turbofish? Walks back to its `<` and looks for the dot.
+/// Is the token at `k` in a type, after a `:` or `->` -- `let v: Vec<&'a T>`,
+/// `(a: HashMap<K, V>)` -- with no `=`, `=>`, `;`, opener or closure bar
+/// between? Its angles are a generic list's.
+fn in_type_position(toks: &[Token], from: usize, k: usize) -> bool {
+    let mut d = 0i32;
+    let mut j = k;
+    while j > from {
+        j -= 1;
+        match toks[j].kind {
+            Tk::Close(_) => d += 1,
+            Tk::Open(_) => {
+                if d == 0 {
+                    return false;
+                }
+                d -= 1;
+            }
+            Tk::Colon if d == 0 => return true,
+            Tk::Punct if d == 0 && toks[j].text == "->" => return true,
+            Tk::Punct if d == 0 && toks[j].text == "|" => return false,
+            Tk::Eq | Tk::FatArrow | Tk::Semi if d == 0 => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Is the token at `k` inside a turbofish's list, `.<Vec<u8>>`, or a
+/// qualified path's, `<Dog as Animal>`? Its angles are a generic list's,
+/// never a comparison. (An `impl` header's are too; the caller checks.)
+fn in_turbofish(toks: &[Token], from: usize, k: usize) -> bool {
+    let mut d = 0i32;
+    let mut p = 0i32;
+    let mut j = k;
+    while j > from {
+        j -= 1;
+        match toks[j].kind {
+            Tk::Gt => d += 1,
+            Tk::Punct if toks[j].text == ">>" => d += 2,
+            Tk::Lt => {
+                if d == 0 {
+                    // A turbofish, `.<T>`, or a qualified path,
+                    // `<Dog as Animal>.name$`, which follows no operand.
+                    return j == from || toks[j - 1].kind == Tk::Dot || !ends_operand(&toks[j - 1]);
+                }
+                d -= 1;
+            }
+            Tk::Close(')') => p += 1,
+            Tk::Open('(') => {
+                if p == 0 {
+                    return false;
+                }
+                p -= 1;
+            }
+            Tk::Semi | Tk::Eq | Tk::Open(_) | Tk::Close(_) => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 fn closes_turbofish(toks: &[Token], from: usize, at: usize) -> bool {
     let Some(k) = (from..at).rev().find(|&k| !toks[k].is_comment()) else { return false };
     let mut d = 0i32;

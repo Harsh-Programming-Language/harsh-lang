@@ -1,6 +1,6 @@
 [package]
 name = "harsh-lang"
-version = "0.9.0"
+version = "1.0.0-rc.4"
 edition = "2021"
 authors = ["Bahiminin Benoit Dah"]
 # `examples/` holds Harsh sources and their generated Rust, not Cargo example
@@ -12,7 +12,7 @@ readme = "README.md"
 repository = "https://gitlab.com/bahiminin.benoit.dah.opensource/harsh-lang"
 keywords = ["transpiler", "indentation", "functional", "comprehension", "data-science"]
 categories = ["development-tools", "compilers", "development-tools::build-utils"]
-rust-version = "1.75"
+rust-version = "1.85"
 # The crate is the four binaries and the library. Editors, the books, the
 # rendered notebooks and the example corpus stay in the repository, which is
 # what the README's links point at.
@@ -65,7 +65,7 @@ required-features = ["lsp"]
 default = ["remap", "lsp"]
 remap = ["dep:serde_json"]
 # The language server: stdio transport and the wire types, pinned to
-# versions that build on rustc 1.75 so the container and the Mac agree.
+# versions that built on rustc 1.75 (the minimum until 0.14), kept as they are.
 lsp = ["dep:serde_json", "dep:serde", "dep:lsp-server", "dep:lsp-types"]
 
 [dependencies]
@@ -74,6 +74,17 @@ lsp = ["dep:serde_json", "dep:serde", "dep:lsp-server", "dep:lsp-types"]
 # "Rust parses it as one expression", by Rust's parser, not an approximation).
 syn = { version = "3", default-features = false, features = ["full", "parsing"] }
 proc-macro2 = { version = "1", default-features = false }
+# Manifests are read and edited as TOML, not as lines (0.14; ChatGPT's
+# finding 5 on 0.12.0): `toml_edit` keeps comments and layout when `hrs add`
+# or `hrs migrate` writes one. It sets the minimum Rust, 1.85.
+toml_edit = { version = "0.25", default-features = false, features = ["parse", "display"] }
+# Version requirements are read with Cargo's own parser (1.0.0-rc.3's review:
+# a hand-written grammar accepted `0.01` and refused `0.1.6+local`, unlike
+# Cargo). Harsh applies Cargo's rules; it does not keep a copy of them.
+semver = { version = "1", default-features = false, features = ["std"] }
+# A package name is checked as `cargo new` checks it, with Unicode's
+# identifier tables -- the crate `proc-macro2` already brings in (1.0.0-rc.4).
+unicode-ident = "1"
 serde_json = { version = "1", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 lsp-server = { version = "0.7", optional = true }

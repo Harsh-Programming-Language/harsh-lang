@@ -88,10 +88,10 @@ the original handles it throughout. This program refuses it, with an
 *Original: [Final Code](https://doc.rust-lang.org/nomicon/vec/vec-final.html)*
 
 ```rust harsh
-use std.alloc.( self, Layout)
+use std.alloc.( self, Layout )
 use std.mem
-use std.ops.( Deref, DerefMut)
-use std.ptr.( self, NonNull)
+use std.ops.( Deref, DerefMut )
+use std.ptr.( self, NonNull )
 
 pub struct MyVec<T>
     ptr: NonNull<T>
@@ -99,8 +99,8 @@ pub struct MyVec<T>
     len: usize
 
 // As Vec: it owns its Ts, so it is Send and Sync when they are.
-unsafe impl<T: Send> Send for MyVec<T>
-unsafe impl<T: Sync> Sync for MyVec<T>
+unsafe impl<T: Send> Send for MyVec<T>\ ()
+unsafe impl<T: Sync> Sync for MyVec<T>\ ()
 
 impl<T> MyVec<T>
     pub fn new$ -> Self:
@@ -123,7 +123,11 @@ impl<T> MyVec<T>
             if self <- cap == 0: unsafe: alloc.alloc new_layout
             else:
                 let old = self <- ptr <- as_ptr$ as *mut u8
-                unsafe: alloc.realloc old (Self.layout (self <- cap)) (new_layout <- size$)
+                unsafe:
+                    alloc.realloc
+                        old
+                        (Self.layout (self <- cap))
+                        (new_layout <- size$)
         self <- ptr =
             match NonNull.new (raw as *mut T)\
                 Some p => p
@@ -185,7 +189,10 @@ impl<T> Drop for MyVec<T>
         if self <- cap != 0:
             unsafe:
                 // Drop the elements, then free the memory.
-                let elems = ptr.slice_from_raw_parts_mut (self <- ptr <- as_ptr$) (self <- len)
+                let elems =
+                    ptr.slice_from_raw_parts_mut
+                        (self <- ptr <- as_ptr$)
+                        (self <- len)
                 ptr.drop_in_place elems
                 alloc.dealloc
                     (self <- ptr <- as_ptr$ as *mut u8)
@@ -195,16 +202,20 @@ impl<T> Deref for MyVec<T>
     type Target = [T]
     fn deref (&self) -> &[T]:
         unsafe:
-            std.slice.from_raw_parts (self <- ptr <- as_ptr$) (self <- len)
+            std.slice.from_raw_parts
+                (self <- ptr <- as_ptr$)
+                (self <- len)
 
 impl<T> DerefMut for MyVec<T>
     fn deref_mut (&mut self) -> &mut [T]:
         unsafe:
-            std.slice.from_raw_parts_mut (self <- ptr <- as_ptr$) (self <- len)
+            std.slice.from_raw_parts_mut
+                (self <- ptr <- as_ptr$)
+                (self <- len)
 
 fn main$:
     let mut v = MyVec.new$
-    for word in ["delta", "alpha", "charlie"]:
+    for word in [ "delta", "alpha", "charlie" ]:
         v <- push (word <- to_string$)
     v <- insert 1 (String.from "bravo")
     println! "{:?} len {} cap {}" (&v[..]) (v <- len$) (v <- cap)

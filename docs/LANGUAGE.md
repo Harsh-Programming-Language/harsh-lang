@@ -37,6 +37,8 @@ Early in the work, Claude asked the author to justify removing braces from Rust 
 
 > *Braces are for the compiler; indentation is for humans.* — Claude
 
+The first stable version of the syntax took three months of sleepless nights to build: sixteen to eighteen hours a day in the first month, ten to twelve in the next two. Long sessions of bug fixing and refactoring followed.
+
 **Rust without braces.**
 **Rust with pipes, partial application, comprehensions and linear algebra.**
 **Rust for functional programming, data science and machine learning.**
@@ -122,7 +124,7 @@ Every snippet in both parts was transpiled, compiled and run before it was writt
 Three rules do most of the work in Harsh, and everything else follows from them:
 
 - A colon ending a logical line opens a block; a more-indented line anywhere else continues the current line.
-- Application is by juxtaposition, `f a b`, and parentheses isolate **one** argument — a parenthesised group with commas is a tuple, always. The reason explains every case: spaces separate arguments, so an argument of several tokens is isolated, `f (n * 2) (-1) (&x)`, and where nothing needs separating nothing is — a lone parameter, `fn greet name: &str`, or a single argument after a constructor the program declares or `Some`, `Ok`, `Err`: `Some &x`, `let Some mut line = row$ else:`. The constructors a program declares are its structs and its enums' variants — those one level under the `enum`, and those written inline after its `\` — never a record variant's fields: with a variant `Email` holding `first: u8`, a local `first` is a name and `first & 0x7f` a bit-and. A range of atoms is an atom, `f 0..3`; a tuple index or a tight index applies to one atom, so a call's result is indexed isolated, `(f src).0`, `(f src)[i]`, and passed as an argument isolated again, `show ((f src).0)`.
+- Application is by juxtaposition, `f a b`, and parentheses isolate **one** argument — a parenthesised group with commas is a tuple, always. The reason explains every case: spaces separate arguments, so an argument of several tokens is isolated, `f (n * 2) (a <- b)`, and where nothing needs separating nothing is — a lone parameter, `fn greet name: &str`, or a pattern's single binding after a constructor the program declares or `Some`, `Ok`, `Err`: `let Some mut line = row$ else:`. A prefix written tight against its atom, with a space before it, starts an argument (since 0.12.0): `f -1 &x *p !ok &mut v`, `Some &x`. The constructors a program declares are its structs and its enums' variants — those one level under the `enum`, and those written inline after its `\` — never a record variant's fields: with a variant `Email` holding `first: u8`, a local `first` is a name and `first & 0x7f` a bit-and. Rust's precedence carries over, and spacing must agree with it: a tight operator whose operand holds a space is refused (`0..n - 1`, `take 0..3`, `fun x+1`). A range is never an atom: a range argument is isolated, `f (0..3)`. A tuple index or a tight index applies to one atom, so a call's result is indexed isolated, `(f src).0`, `(f src)[i]`; that indexed group is one atom, so passed as an argument it needs nothing more, `show (f src).0` (parentheses only group).
 - `.` is the path separator and `<-` is member access, both directions, no exceptions.
 
 ## Setting up
@@ -163,7 +165,7 @@ hrs run
 
 prints `Hello from Harsh`. The project `hrs new` creates has four files:
 
-```rust harsh
+```text
 hello/
   Cargo.toml
   Hrs.toml
@@ -246,7 +248,7 @@ None of this is required. A `.hrs` file is plain text and `hrs` does not care wh
 
 ### What is not there yet
 
-The language server, `hrs-lsp`, does on-type formatting, as described under Editors, and formatting on save — `hrs fmt` on the buffer — and, since 0.1.38, **types on hover and go-to-definition**, asked of rust-analyzer about the Rust the file became and mapped back to your lines (install it with `rustup component add rust-analyzer`, or have VS Code's rust-analyzer extension, whose copy is used; the answers are converted to Harsh -- `fn adding (x: i32) (y: i32) -> i32` -- and a documentation example too long to convert stays Rust). They follow your last save: a line you have changed since is answered after the next. Since 0.1.39, **completion** too, on the text as you type it -- names, as Rust's language server offers them. If an answer is empty, set `HRS_LSP_LOG` to a file and read what was asked. Inline errors are not there yet; errors appear when you run `hrs check` or `hrs watch`, mapped to the right line. `hrs fmt` applies the layout style this guide follows: `hrs fmt --check` lists the files that would change, `hrs fmt` rewrites them in place; it changes no token and never joins lines. Design in `docs/FMT.md`.
+The language server, `hrs-lsp`, does on-type formatting, as described under Editors, and formatting on save — `hrs fmt` on the buffer — and, since 0.1.38, **types on hover and go-to-definition**, asked of rust-analyzer about the Rust the file became and mapped back to your lines (install it with `rustup component add rust-analyzer`, or have VS Code's rust-analyzer extension, whose copy is used; the answers are converted to Harsh -- `fn adding (x: i32) (y: i32) -> i32` -- and a documentation example too long to convert stays Rust). They follow your last save: a line you have changed since is answered after the next. Since 0.1.39, **completion** too, on the text as you type it -- names, as Rust's language server offers them. If an answer is empty, set `HRS_LSP_LOG` to a file and read what was asked. Inline errors are not there yet; errors appear when you run `hrs check` or `hrs watch`, mapped to the right line. `hrs fmt` applies the layout style this guide follows: `hrs fmt --check` lists the files that would change, `hrs fmt --diff` shows each change, `hrs fmt` rewrites them in place; it changes no token, never joins lines and never stops to ask. A file with an error — a syntax error, or a layout only you can decide — is reported and left as written, and `hrs fmt` exits 1. Design in `docs/FMT.md`.
 
 # Part one — a tutorial
 
@@ -313,8 +315,8 @@ fn count (words: &[String]) -> HashMap<String, usize>:
 `sorted` turns the map into a list ordered by count. The chain of method calls is long, so it is broken across lines: a more-indented line continues the current one, and the leading `<-` makes each link visible.
 
 ```rust harsh
-fn sorted counts: HashMap<String, usize> -> Vec<(String, usize)>:
-    let mut v: Vec<(String, usize)> = counts <- into_iter$ <- collect$
+fn sorted counts: HashMap<String, usize> -> Vec<( String, usize )>:
+    let mut v: Vec<( String, usize )> = counts <- into_iter$ <- collect$
     v <- sort_by
         |a, b|:
             b.1 <- cmp (&a.1) <- then_with (|| a.0 <- cmp (&b.0))
@@ -330,7 +332,7 @@ The whole of `v <- sort_by |a, b|: …` is one statement — the closure is an e
 The three functions compose into a pipeline. `|>` passes the values on its left to the function on its right — and if fewer are given than the function takes, the rest is deferred as a closure, which is how the pipes double as partial application. Here every function takes one value, so each step is a plain call.
 
 ```rust harsh
-fn pipeline text: &str -> Vec<(String, usize)>:
+fn pipeline text: &str -> Vec<( String, usize )>:
     text |> tokenize |> (|w: Vec<String>| count (&w)) |> sorted
 ```
 
@@ -373,14 +375,14 @@ An enum body lists its variants one per line, and nothing marks the body: only a
 
 ```rust harsh
 struct Report
-    counts: Vec<(String, usize)>
+    counts: Vec<( String, usize )>
     format: Format
 
 impl Report
-    fn new (counts: Vec<(String, usize)>) (format: Format) -> Self:
+    fn new (counts: Vec<( String, usize )>) (format: Format) -> Self:
         Report\ counts, format
 
-    fn top (&self) (n: usize) -> Vec<(String, usize)>:
+    fn top (&self) (n: usize) -> Vec<( String, usize )>:
         self <- counts <- iter$ <- take n <- cloned$ <- collect$
 ```
 
@@ -579,7 +581,7 @@ Inside `(` or `[`, a line break continues the expression: a multi-line argument 
 
 ### Layout style
 
-`hrs fmt` applies everything in this section — `hrs fmt --check` lists the files that would change, `hrs fmt` rewrites them, the editors format on save — and it changes no token and never joins lines: it adds the breaks the style asks for and puts every line at its column.
+`hrs fmt` applies everything in this section — `hrs fmt --check` lists the files that would change, `hrs fmt --diff` shows the changes, `hrs fmt` rewrites them, the editors format on save — and it changes no token and never joins lines: it adds the breaks the style asks for and puts every line at its column.
 
 The layout rules require a block to be indented past its *statement*. The recommended style is stricter: **a block's lines are indented past the column of the construct that opened it**, so a header and its body form one shape. When the opener is the first token on its line — `fn`, `if`, a `match` at the margin — the two rules coincide. They differ only when the opener is mid-line, and that is where the weaker form reads badly: the header far right, the body far left, nothing joining them.
 
@@ -630,7 +632,7 @@ In a chain with one link per line the arrows align under the first arrow when it
 
 A chain is a run of arrows each applied to the result of the one before. The four arrows of `self <- width > other <- width && self <- height > other <- height` are four chains of one link each, on four operands, and the rule leaves that line alone. `hrs fmt` applies all of this.
 
-When the chain has a left-hand side, break after `=`; the `=` always ends its line and never starts one. A block-bodied closure, if one is needed, is isolated in parentheses with the `)` on its own line:
+When the chain has a left-hand side, break after `=`; the `=` always ends its line and never starts one. A block-bodied closure, if one is needed, is isolated in parentheses, and the `)` ends its last line — parens belong to the argument they isolate:
 
 ```rust fragment
 let d: Vec<i32> =                 not      let d: Vec<i32> = v <- iter$ <- map (|x|:
@@ -640,21 +642,43 @@ let d: Vec<i32> =                 not      let d: Vec<i32> = v <- iter$ <- map (
 
 let d: Vec<i32> =                 not      let d: Vec<i32>
     v <- iter$                               = v <- iter$
-      <- map (                                     <- map (|x| x * 10)
-             |x|:                                  <- collect$
-                 x * 10
-         )
+      <- map (|x|:                                 <- map (|x| x * 10)
+                  let y = x * 10                   <- collect$
+                  y + 1)
       <- collect$
 ```
 
-Every bracket group — the parentheses isolating an argument, a tuple's, a list's brackets, a macro's — has an **anchor**: the callee when a name precedes the bracket (`map (`, `foo.bar (`), the bracket itself when nothing does (`let t = (`). The group's contents are one unit past the anchor, and its closer stands on its own line under the anchor. The group then has one shape wherever it sits, and the shape survives a rename, since no column depends on the length of a name. Inside the brackets, Rust's rules hold as always — a tuple or array spelled one element per line keeps its commas:
+Isolation parens are not call syntax: they belong to the argument, not to the function's name, so a `(` never ends a line after its callee — `<- map (` with `|x|:` on the next line is the style of JavaScript, not Harsh's. A short callee keeps its argument on its line; when the argument, its body one unit past its own header, would pass the width, the `(` goes down with it, one unit past the callee:
+
+```rust harsh
+v <- apply_this_function_to_every_element_of_it
+         (|n|:
+              n + 1)
+```
+
+A **tuple or an array** has a space inside its brackets, `( 1, "a" )`, `[ 1, 2, 3 ]`; a long one goes one item per line, the opener with the first item, the items under it, and the closer ending the last — a closer never takes a line of its own:
 
 ```rust fragment
 let t =                           let xs =
-    (                                 [
-        1,                                1,
-        2                                 2
-    )                                 ]
+    ( "longvalues",                   [ 1_000_000,
+      12,                               2_000_000,
+      "relatively long" )               3_000_000 ]
+```
+
+Tuples in types and patterns are tuples too, `-> ( i32, String )`, `let ( a, b ) = pair`. Isolation parens stay tight, `f (n * 2)`; so do a slice type `[i32]`, a repeat `[0; 4]` and a one-item `[7]`. The transpiler reads the tight forms as well; a trailing comma is as written. A `use` group — Rust's `::{}` — is part of a path: one line while it fits, `use std.io.( self, Write )`, folded under the path's first dot when it does not:
+
+```rust harsh
+use std.collections.hash_map
+                   .( Entry,
+                      HashMap )
+```
+
+A **literal inside an array or a tuple is isolated**, the last item too: the bracket's commas and the literal's are two kinds, and only the parens tell them apart. Unisolated, it is a syntax error for every tool — which items were meant is the writer's to say:
+
+```rust harsh
+let events =
+    [ Event.PageLoad,
+      (Event.Paste\ text = String.from "hi", at = 3) ]
 ```
 
 A call with several arguments does not use parentheses this way — a parenthesised group is one argument — so it breaks by juxtaposition, each argument a continuation line one unit past the callee, and there is no closer:
@@ -668,16 +692,19 @@ let t =
 
 Breaking after `=` is again what puts the anchor at the start of its line; `let xs = [` with the elements one unit past the `[` and the `]` under it is accepted and the same rule, only wider. Braces are not in this sentence: `{` is Rust's, and what follows it is laid out by Rust's rules.
 
-One compact form is accepted: when the nested construct begins on the same line as the bracket and its body is a single line, the closer ends that line rather than taking one of its own —
+A block inside a group has its body one unit past its own header — the `|x|`, not the line — and the `)` ends the body's last line, however many lines it has; a `)` after a line comment stays alone, and a block ending with its discard line `()` closes as `())`. The rule holds wherever the group stands, nested in another group or a literal:
 
 ```rust harsh
 v <- iter$
   <- map (|x|:
               x * 10)
   <- collect$
+thread.scope (|s|:
+                  let _ = s <- spawn (move ||:
+                                               value += 1))
 ```
 
-— the body still one unit past the construct that opened it (`|x|`, not the line). With a body of more than one line the closer goes back under the anchor; a closer at the end of an arbitrary last statement is the trailing-comma problem in a new coat.
+`move` is a modifier: the closure's header is its `||`.
 
 When the receiver is long — a long name, or a path call — it takes the continuation line alone and the arrows hang under it, one level in:
 
@@ -693,16 +720,23 @@ None of this is enforced by the transpiler; all of it is what the formatter will
 
 #### Breaking long lines
 
-The rules the Harsh in this guide and the books is written by (2026-09-29).
-They are for people writing Harsh. The transpiler accepts every form;
-`hrs fmt` applies what can be counted -- chains, lists and `if` chains of
-three or more, and calls made long by long arguments -- and leaves the rest
-to the writer: a literal inside a literal, an `if` of three clauses as a
-`let`'s value (it takes `do:`), a call deep inside another, and an inline
-`if c: a else: b` -- too long, write it as a block `if`, each value beneath
-its branch:
+The rules the Harsh in this guide and the books is written by (2026-09-29,
+extended in 0.11.0). They are for people writing Harsh; `hrs fmt` applies
+what can be counted -- chains, lists and `if` chains of three or more, calls
+made long by long arguments, an inline `if` too long, an isolated literal or
+an arm's value too long -- and leaves the rest to the writer: a literal
+inside a literal on one line, an `if` of three clauses as a `let`'s value
+(it takes `do:`), a call deep inside another.
+
+**An inline `if c: a else: b` too long** goes on two lines, the `else` under
+its `if`; still too long there, it takes the block form, each value beneath
+its branch. As a value it starts its own line first:
 
 ```rust harsh
+let what =
+    if s <- subject <- is_empty$: s <- body <- clone$
+    else: s <- subject <- clone$
+
 let what =
     if s <- subject <- is_empty$:
         s <- body <- clone$
@@ -710,9 +744,27 @@ let what =
         s <- subject <- clone$
 ```
 
-Never break an inline `if` at its `<-`: the condition and both values end up
-on one column, and a link after `else:` reads as if it applied to the whole
-`if` when it applies to the `else` value only.
+**A value after `return` or `break` stays on their line.** A bare `return`
+returns nothing, so a deeper line after it means nothing and is refused --
+by `hrs fmt` too, since which was meant is the writer's. A chain's arrows go
+under its first arrow, or one unit past a long receiver; a literal's fields
+one unit past its name; a block value's body relative to its own header:
+
+```rust fragment
+return items <- iter$                   return very_long_item_name
+             <- filter (|n| **n > 10)              <- iter$
+             <- sum$                               <- sum$
+return LiveData\                        return if c:
+           rpm = 0.0                                1
+           coolant_c = 20.0                     else:
+                                                    2
+```
+
+`else` stands under its `if`, always; `hrs check` and `hrs build` refuse it
+anywhere else, and `hrs fmt` moves it. Never break an inline `if` at its
+`<-`: the condition and both values end up on one column, and a link after
+`else:` reads as if it applied to the whole `if` when it applies to the
+`else` value only.
 
 - **A chain of more than two steps** — three or more `<-` in one chain — is
   broken: the value goes on the line after the `=`, and each step beneath the
@@ -764,9 +816,10 @@ let n = match count\
 
 - **Long function and macro calls caused by long arguments, not the number of
   arguments,** go vertical: the name on its own line, each argument beneath
-  it, one per line. It is the length of the arguments that decides — a long list of short
+  it, one per line, the first too. It is the length of the arguments that decides — a long list of short
   arguments stays on its line (`v~ 2 3 5 6 7 8 8 89 9 …`), and a short call
-  with one long argument breaks. Some calls sit on the fence; the writer
+  with one long argument breaks. A template string counts as a long argument
+  when it is half the width or more — a sentence, not a row of `{}`. Some calls sit on the fence; the writer
   decides. Where an argument's position is awkward — deep inside another
   call, after a `=>` — naming it first often reads better than breaking.
 
@@ -797,8 +850,8 @@ message <- send_to_reviewer_queue_for_second_pass
 
 - **A literal holding another literal**: on one line the inner one is
   parenthesised — the transpiler refuses it otherwise, since where it ends
-  cannot be seen: `inner = (Animal\\ name = "Rex"), good = true` when `good`
-  is the outer literal's, `inner = (Animal\\ name = "Rex", good = true)` when
+  cannot be seen: `inner = (Animal\ name = "Rex"), good = true` when `good`
+  is the outer literal's, `inner = (Animal\ name = "Rex", good = true)` when
   it is the inner's. Or the outer literal goes one field per line, where the
   line ends the inner one:
 
@@ -807,6 +860,21 @@ let d =
     Dog\
         inner = Animal\ name = String.from "Rex"
         good = true
+```
+
+- **An isolated literal too long** — an argument, an item — goes one field
+  per line, the fields one unit past its name, and its `)` ends the last
+  field's line. **An arm's value too long** goes to a fresh line, one unit in.
+
+```rust harsh
+cards <- push (Card\
+                   id = 2
+                   title = String.from "Review the yearly figures")
+let t =
+    match kind\
+        Kind.Report =>
+            format! "{} report for {}, filed by {}" period customer clerk
+        _ => String.new$
 ```
 
 ### Blank lines and comments
@@ -996,8 +1064,8 @@ Application, chains, and operators:
 ```rust harsh
 let a = f$                              let a = f();
 let a = f a b                           let a = f(a, b);
-let a = f (-1) (&x) (*y) (a + b)        let a = f(-1, &x, *y, a + b);
-let a = T.new "s" <- run (&mut p)       let a = T::new("s").run(&mut p);
+let a = f -1 &x *y (a + b)              let a = f(-1, &x, *y, a + b);
+let a = T.new "s" <- run &mut p         let a = T::new("s").run(&mut p);
 let a = x <- f a <- g b                 let a = x.f(a).g(b);
 let a = f a b <- m$                     let a = f(a, b).m();
 let a = x <- field                      let a = x.field;
@@ -1032,19 +1100,46 @@ let a = 2 3 |> add                      let a = add(2, 3);
 let a = a |> f |> g                     let a = g(f(a));
 let a = (f x) |> g                      let a = g(f(x));
 let a = f <| g <| x                     let a = f(g(x));
-let a = (a |> f) + 1                    let a = (f(a)) + 1;
+let a = (a |> f) + 1                    let a = f(a) + 1;
 ```
 
 `a |> f + 1` is refused — after a pipe's function only `<|` may follow — and
 `x + 1 |> f` too: a pipe's left side is atoms. And the traps, each of which
-transpiles to something that is not a call:
+transpiles to something other than what it may look like:
 
 ```rust harsh
-let a = f -1                            let a = f -1;         subtraction: write f (-1)
-let a = f *x                            let a = f *x;         multiplication: write f (*x)
+let a = f -1                            let a = f(-1);        a call: subtraction is f - 1 or f-1
+let a = f *x                            let a = f(*x);        a call: multiplication is f * x
 let a = f x |> g                        let a = g(f, x);      two values piped: write (f x) |> g
 let a = f a.b                           let a = f(a::b);      a path: the field is a <- b
 ```
+
+Spacing agrees with precedence (since 0.12.0). An operator written tight
+binds, to the eye, before what is spaced around it; when one of its operands
+holds a space -- a call, a spaced operator -- the line is refused, the
+message naming both ways to isolate it. Equal spacing never misleads:
+
+```rust fragment
+let a = n-1                             // accepted: n - 1
+for i in 0..n-1:                        // accepted: 0..(n - 1)
+for i in 0..n - 1:                      // refused: 0..(n - 1)
+let r = a + 1..b * 2                    // refused: (a + 1)..(b * 2)
+let s = take 0..3                       // refused: take (0..3), or (take 0)..3
+let k = fun x+1                         // refused: fun x + 1, or fun (x+1)
+let m = flags&mask                      // accepted: bit-and, as flags & mask; flags &mask passes a reference
+let c = f a<b                           // refused: (f a)<b, or f (a<b), or f a < b
+let d = x+ 1                            // refused: x+1 or x + 1, tight or spaced on both sides
+let e = f (-1)                          // f(-1): parentheses only group
+let g = x + - y                         // refused: a unary minus stands against what it negates, x + -y
+let h = x <<- 1                         // refused: <<- is reserved; a shift by a negative is x << -1
+```
+
+A unary minus stands against what it negates, always (the user, 2026-12-06): `-y`, `(-1)`, `x + -y`, `x - -y`. Written apart, `- y`, it reads as a binary minus missing its left side, beside `<-`, and it is refused. A minus after an operand is binary, spaced or tight, `a - b` or `a-b`. `!` and `*` are not judged: they are no arithmetic. And `<<-`, in any spacing, is reserved for a binding form a later Harsh may have: a shift by a negative is written `x << -1`.
+
+A tight `<` or `>` is judged like any operator, but not the angles of a
+generic list: after a `.` (`parse.<Vec<u8>>$`), in a type, on a header line,
+in a qualified path. An operator spaced on one side only is refused, as `<-`
+is; space on the left only, `a -b`, starts an argument instead.
 
 ## Closures
 
@@ -1103,6 +1198,26 @@ let c = apply (|x| x + 100) 1    // inline body, isolated as an argument
 
 - `|x|:` and `|x| do:` are the same thing. `do:` is the ordinary bare-block marker and a closure body is a brace block.
 - A closure with an inline body inside a call **must** be isolated in parentheses, because `|` is also an operator and only the block-header position is unambiguous.
+
+### Operator sections
+
+A section is a one-parameter closure written with its operator alone, inside
+its own bars: `||+ 1||` is `|x| x + 1`, `||10 -||` is `|x| 10 - x`. It is an
+atom, so it needs no isolating parentheses.
+
+```rust harsh
+let v = vec! 1 2 3
+let doubled: Vec<i32> = v <- iter$ <- map ||* 2|| <- collect$    // |x| x * 2
+let from_ten: Vec<i32> = v <- iter$ <- map ||10 -|| <- collect$    // |x| 10 - x
+let big: Vec<bool> = v <- into_iter$ <- map ||> 1|| <- collect$    // |x| x > 1
+```
+
+- The opening `||` is spaced on its left and tight against what follows; the closing `||` is tight against what precedes it.
+- The parameter is `x`, or `y`, `z`, `v` when the section names `x`: `||* x||` is `|y| y * x`.
+- The operators: `+ - * / % == != < > <= >= && & ^ << >>`.
+- Parentheses only group, so `(+ 1)` is not a section; `(-1)` is `-1`, and `(- 1)` is refused, since a unary minus stands against what it negates (0.14).
+- `|| -1` is still a closure that takes nothing: its bars are spaced, and no `||` closes it.
+- The inside follows the spacing rule: `||+ f a||` is `|x| x + f(a)`; `||+f a||` is refused.
 
 ### Closures with indented bodies as arguments
 
@@ -1283,7 +1398,7 @@ let name =
 ```
 
 - The arrow binds tightly, so whitespace around it is dropped in the output while line breaks are kept. This is what allows the vertical chain style.
-- `<-` is written with a space on each side, `value <- method`. Rust lexes `<-` as one token too, and so writes a comparison with a negative with a space between `<` and `-`: `x < -1`. Written tight, `x<-y` would be the field `x.y` — and compile, when `x` has a field `y` of the right type — so Harsh refuses `<-` without its spaces (since 0.5.0).
+- `<-` is Rust's `.`, always: `x<-y` is the field `x.y`, never a comparison. Rust lexes `<-` as one token too, and so writes a comparison with a negative with a space between `<` and `-`: `x < -1`, or `x< -1`. `<-` is written spaced on both sides, `value <- method` — what `hrs fmt` and `hrs-from` write — or tight on both, `value<-method`; lopsided, `x<- y` or `x <-y`, it is refused (since 0.12.0; from 0.5.0 every tight form was refused). A tight `<-` after a call contradicts precedence and is refused: `fun &x<-len$`.
 - A name always follows `<-` — a field or a method; that is what the arrow means, reaching into a value. A number, a negative or a bracket after it is refused: `t <- 3` is the tuple item `t.3`, written with a dot, and `x <- -3` the comparison `x < -3` (since 0.5.1).
 
 The mapping is a plain substitution in both directions, with no context and no exceptions:
@@ -1303,12 +1418,13 @@ self <- field
 
 ### Chain forms
 
-- `<-` always has a space on each side. `p<-y`, `p <-y`, `p<- y` and `x<-1` are refused, the message naming both readings: a method step is `value <- method`, a comparison with a negative is `value < -x`.
+- `<-` is spaced on both sides or tight on both. `p <-y` and `p<- y` are refused, and so is `x<-1`, since a name follows `<-`: a comparison with a negative is `value < -x`.
 
 ```rust harsh
 let a = p <- x                         // a field
 let b = v <- len$ <- to_string$        // two steps
 let c = x < -1                         // a comparison with a negative
+let d = p<-x                           // the field, tight
 ```
 
 - A horizontal chain and a vertical one are the same expression; the vertical form is the continuation rule with `<-` leading each line.
@@ -1415,11 +1531,8 @@ use tokio::net::TcpListener;
 - Nested groups and `self` work inside a group:
 
 ```rust harsh
-use std.io.(self, Write)
-use std.collections.(
-        BTreeMap,
-        HashSet,
-    )
+use std.io.( self, Write )
+use std.collections.( BTreeMap, HashSet, )
 ```
 
 ### Structs and enums
@@ -1511,19 +1624,25 @@ cards <- push (Card\ id = 1, number = 2)    cards.push(Card { id: 1, number: 2 }
 Ok (View\ title = t)                         Ok(View { title: t })
 ```
 
-With its fields beneath, the literal's fields stand one unit past its name and its `)` under its `(`; when that is too far for the line, the `(` goes beneath the callee, one unit past it (`hrs fmt` lays it out so, 0.8.4):
+With its fields beneath, the literal's fields stand one unit past its name and its `)` ends the last field's line — parens belong to the argument they isolate; when that is too far for the line, the `(` goes beneath the callee, one unit past it (`hrs fmt` lays it out so, 0.8.4 and 0.11.0):
 
 ```rust fragment
 cards <- push (Card\                        cards.push(Card {
                    id = 2                       id: 2,
-                   title = t                    title: t,
-              )                             });
+                   title = t)                   title: t,
+                                            });
 
 cards <- very_long_method_called_push        cards.very_long_method_called_push(Card {
              (Card\                              id: 2,
                   id = 2                         title: t,
-                  title = t                  });
-             )
+                  title = t)                 });
+```
+
+A literal with no fields is `P\ ()`, as an item with no body is `struct P\ ()`: the `\` opens the fields and `()` says there are none. It is a pattern too:
+
+```rust fragment
+let e = Empty\ ()                           let e = Empty {};
+Empty\ () => "empty"                        Empty {} => "empty",
 ```
 
 Because the field list reaches its group's `)`, a name after the last `=` field is a shorthand field, never something outside the literal — the transpiler reads no type to decide, so the line says what it means on its own, and rustc says whether the fields fit:
@@ -1619,7 +1738,7 @@ static GREETING: &str = "tokenizing"
 ### Type aliases
 
 ```rust harsh
-type Pair = (i32, i32)
+type Pair = ( i32, i32 )
 let p: Pair = (8, 9)
 ```
 
@@ -1707,15 +1826,17 @@ format! "Hello, {name}"       →  format!("Hello, {name}")
 | `m~` — a macro name | `f(a, b)` — an argument list, which is an error |
 | `f$`, `s <- len$`, `(add 10)$` — an application to nothing | `f $` — the `$` is a suffix and is never spaced |
 
-- The rule that decides every row: **if it contains an operator, isolate it.** `count &w` is bitwise-and; `count (&w)` is a call. `render i w *c` is a multiplication; `render i w (*c)` is a call.
+- The rule that decides every row: **if it contains an operator, isolate it** -- except a prefix written tight against its atom, which starts an argument: `count &w` is `count(&w)`, `render i w *c` is `render(i, w, *c)`. Spaced, the operator is binary: `count & w`, `render i w * c`.
 
 ```rust harsh
 let b = two (a + 1) (one 2)      →  let b = two(a + 1, one(2))
 let e = takes_unit ()            →  let e = takes_unit(())
-let f = (one) 3                  →  let f = (one)(3)
+let f = (one) 3                  →  let f = one(3)
 ```
 
-- A parenthesised group may itself be the **head** of an application: `(add 10) 7` applies the closure that `add 10` returns, and `(add 10)$` applies it to nothing.
+- A parenthesised group may itself be the **head** of an application: `(add 10) 7` applies the closure that `add 10` returns, and `(add 10)$` applies it to nothing. A closure is applied the same way, `(|x, y| x + y) 4 5`, its block form too — `(|x|:` … `) 4`, `(||:` … `)$` — and `hrs-from` writes Rust's `adder(2)(3)` as `(adder 2) 3`.
+- **A range is never an atom** (since 0.12.0; from 0.2 to 0.11 a range of atoms was one): by Rust's precedence the range binds last, so a range argument is isolated, `take (0..3)`, and a range's bound that is not an atom is isolated, at either end: `0..(half 6)`, `&v[(a <- len$)..]`, `0..(n - 1)`. Written tight with a bound that holds a space -- `x..half 6`, `take 0..3`, `half 6..x`, `0..n - 1` -- the spacing contradicts precedence and the line is refused, naming both forms. Spaced, `x .. half 6`, the range reads by precedence, `x..half(6)`.
+- **Parentheses only group**: `(a)` is `a`. An argument that starts with a group and goes on is one atom — the group gives the atom, the suffix is built on it, and only then is anything applied: `g (v)[0]` is `g(v[0])`, `show (f src).0` is `show(f(src).0)`. A range is not a suffix: `g (a)..(b)` is refused, `g ((a)..(b))` passes the range, `(g a)..b` ranges from what `g a` returns.
 - `$` is the one suffix. It means *apply to nothing* in a call — `main$`, `String.new$`, `v <- iter$ <- collect$`, `m~$` — and *no parameters* in a declaration, `fn main$:`. The two are the same rule read from either side. It is tight, like `!`; `f $` with a space is an error naming `f$`. Because `$` carries this meaning, `()` never has to: `f ()` passes the unit value, `Ok ()` is `Ok(())`, `tx <- send ()` sends unit, and there is no `(())`. (A macro transcriber's `$a` is a prefix, a metavariable, and is an atom there.)
 
 ### The four uses of parentheses
@@ -1777,7 +1898,7 @@ s3 5 1                     →  s3(5, 1)                                        
 ```
 
 - **Which parameters are filled** is decided by the side: `|>` fills the first ones, `<|` the last ones, and the two together leave a hole in the middle. There is no placeholder token; the hole is what is left.
-- **Arity** is what tells a call from a partial. Harsh knows it for a `fn` declared anywhere in the project, whatever declaration form was used, and for a partial bound by `let`. It does not know it for an imported function, a method, or a closure parameter — those live in Rust's type checker. **Unknown arity: the atoms given are taken as all of them, and it is a plain call**, so `text |> String.from` and `x |> println!` work as they read; if the count was wrong, rustc says so. Known arity with too many arguments is a Harsh error naming the function and both counts.
+- **Arity** is what tells a call from a partial. Harsh knows it for a `fn` declared anywhere in the project, whatever declaration form was used, and for a partial bound by `let`. It finds the function as Rust finds the name, walking out from the call one block at a time. In each block, a local value (a `let` before the call, or a parameter of the function the block belongs to) comes first, then that block's `use`s (`as` followed); at the module's level, a function of the line's own module, then the module's globs. So a `use` in an inner block wins over a `let` further out, and a `use` in a function's body hides one of its parameters; leaving the block brings the outer value back. A local value Harsh does not know, unless it is a partial bound by `let`: then its remaining count is the one that `let` made, never another `let` of the same name. An import's leading name is read where the import stands, aliases followed (`use math as m` then `use m.*` brings in `math`'s items). A path is read from the line's module or from `crate`, `self`, `super`, its first name through a `use` or a glob. A module's own `use`s count too (since 0.13): a re-export, `pub use inner.scale` in `api`, makes `api.scale` reach `inner.scale`, by path, through a `use` or through a glob re-export; and a child's `use super.*` brings in its parent's private imports with its functions. A glob brings in only what it can see, as in Rust: a private function, or a `pub (super)` one from outside its parent, never makes a second candidate. A closure's parameter is a local value like a `let` (since 0.13): `|scale| (2 |> scale)` calls the parameter. Each Cargo target is a crate of its own (since 0.13): beside `src/lib.hrs`, `main.hrs` and every binary under `src/bin/` has its own functions, and reaches the library's by the crate's name, `demo.scale` or `use demo.scale`. What none of these reaches — `std.cmp.max`, a dependency's function, a function a macro declares — is unknown, whatever the project calls its own functions. Two globs bringing in different functions of the name, both visible, are refused, naming both (since 0.12.1). It does not know it for a method or a function a macro makes — those live in Rust's type checker. **Unknown arity: the atoms given are taken as all of them, and it is a plain call**, so `text |> String.from` and `x |> println!` work as they read; if the count was wrong, rustc says so. Known arity with too many arguments is a Harsh error naming the function and both counts.
 - A partial is a **value**: bind it, pass it, store it, return it, apply it by juxtaposition like any function. Bound by `let`, its remaining arity is known, so it composes.
 
 ```rust harsh
@@ -1812,6 +1933,26 @@ fn f ():                `()` is the unit value; a function with no parameters is
 ```
 
 - A prefix `$a` in a `macro_rules~` body is Rust's metavariable sigil and is an atom.
+
+### Composition
+
+`f <<| g` is f after g, the mathematical `f ∘ g`: a new function that runs `g`, then `f`. `g |>> f` is the same function in the pipes' order. `•` (U+2022, the bullet: Option + 8 on a Mac, Alt + 7 on Windows) is the quick way to type `<<|`, and `∘` (U+2218, the ring operator) is accepted too, the form a ligature font or an editor may draw for either. The degree sign `°` is refused, naming `∘`.
+
+```rust fragment
+let h = f <<| g                →  move |x| f(g(x))
+let h = g |>> f                →  move |x| f(g(x))
+let h = f • g                  →  move |x| f(g(x))
+let h = f ∘ g                  →  move |x| f(g(x))
+let h = f <<| g <<| (5 |> add) →  move |x| f(g((move |__hrs1| add(5, __hrs1))(x)))
+xs <- map (f <<| g)            →  xs.map(move |x| f(g(x)))
+let y = 2 |> (g |>> f)         →  (move |x| f(g(x)))(2)
+```
+
+- Each side is one atom: a partial or any expression is isolated, `(5 |> add)`.
+- A chain reads one way: `f <<| g <<| h` is `f(g(h(x)))`; mixing `<<|` and `|>>` is refused, isolate one to mix them.
+- The pipes cannot compose: `f |> g` passes `f` to `g`, as `f |> apply_twice` must. Without composition, write the closure: `|x| x |> g |> f`.
+- The parameter is the first of `x`, `y`, `z`, `v` the composition does not name.
+- A macro's brace body is its DSL's own text: `<<|` there is left as written (a hole's Harsh is composed as anywhere).
 
 ### Functions returning closures
 
@@ -2460,7 +2601,7 @@ a <- map relu        the method beneath f<>, as slice is beneath the index
 
 ```rust harsh
 fn main$:
-    let hours = [1.0, 2.0, 3.0, 4.0]
+    let hours = [ 1.0, 2.0, 3.0, 4.0 ]
     let score = v~ [52.0, 55.0, 61.0, 64.0]
     let x = hrs_std.Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
     let beta = x <- solve (&score)

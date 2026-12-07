@@ -691,7 +691,7 @@ are in the repository, <code>examples/dsl/</code>, and tested
 
 <span class="attr">#[component]</span>
 <span class="k">fn</span> <span class="t">Counter</span> initial<span class="p">:</span> i32 <span class="op">-&gt;</span> <span class="k">impl</span> <span class="t">IntoView</span><span class="p">:</span>
-    <span class="k">let</span> <span class="p">(</span>count<span class="p">,</span> set_count<span class="p">)</span> <span class="p">=</span> signal initial
+    <span class="k">let</span> <span class="p">(</span> count<span class="p">,</span> set_count <span class="p">)</span> <span class="p">=</span> signal initial
     <span class="k">let</span> double <span class="p">=</span> <span class="k">move</span> <span class="op">||</span> count <span class="op">&lt;-</span> get<span class="defer">$</span> <span class="p">*</span> <span class="num">2</span>
     <span class="mac">view!</span> <span class="p">{</span>
         <span class="p">&lt;</span>button
@@ -826,7 +826,7 @@ are in the repository, <code>examples/dsl/</code>, and tested
 <span class="p">}</span></code></pre>
 <h4 id="maud-html">Maud <code>html!</code></h4>
 <p><em>maud 0.27.</em> Splices. Rust goes in a paren group among the text, <code>(items.len())</code>, as an attribute's value, <code>href=(…)</code> -- the parens are Maud's, the hole inside them -- and after Maud's <code>@for … in</code> and <code>@if</code>.</p>
-<pre class="code harsh"><code><span class="k">use</span> maud<span class="p">.</span><span class="p">(</span>html<span class="p">,</span> <span class="t">Markup</span><span class="p">)</span>
+<pre class="code harsh"><code><span class="k">use</span> maud<span class="p">.</span><span class="p">(</span> html<span class="p">,</span> <span class="t">Markup</span> <span class="p">)</span>
 
 <span class="k">fn</span> page <span class="p">(</span>title<span class="p">:</span> <span class="p">&amp;</span>str<span class="p">)</span> <span class="p">(</span>items<span class="p">:</span> <span class="p">&amp;</span><span class="p">[</span><span class="p">&amp;</span>str<span class="p">]</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="t">Markup</span><span class="p">:</span>
     <span class="mac">html!</span> <span class="p">{</span>
@@ -844,7 +844,7 @@ are in the repository, <code>examples/dsl/</code>, and tested
     <span class="p">}</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>page <span class="str">"Fruit"</span> <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="str">"apple"</span><span class="p">,</span> <span class="str">"pear"</span><span class="p">]</span><span class="p">)</span> <span class="op">&lt;-</span> into_string<span class="defer">$</span><span class="p">)</span></code></pre>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>page <span class="str">"Fruit"</span> <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="str">"apple"</span><span class="p">,</span> <span class="str">"pear"</span> <span class="p">]</span><span class="p">)</span> <span class="op">&lt;-</span> into_string<span class="defer">$</span><span class="p">)</span></code></pre>
 <pre class="code rust"><code><span class="k">use</span> maud<span class="op">::</span><span class="p">{</span>html<span class="p">,</span> <span class="t">Markup</span><span class="p">}</span><span class="p">;</span>
 
 <span class="k">fn</span> page<span class="p">(</span>title<span class="p">:</span> <span class="p">&amp;</span>str<span class="p">,</span> items<span class="p">:</span> <span class="p">&amp;</span><span class="p">[</span><span class="p">&amp;</span>str<span class="p">]</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="t">Markup</span> <span class="p">{</span>
@@ -898,15 +898,16 @@ are in the repository, <code>examples/dsl/</code>, and tested
 <h4 id="tokio-select">Tokio <code>select!</code></h4>
 <p><em>tokio 1.</em> Arms, <code>pattern = future =&gt; handler,</code>: the pattern (unless it is <code>_</code>), the future and the handler are each Rust. A handler that is a block is one value, an explicit block: <code>=&gt; @: do: … :@</code>.</p>
 <pre class="code harsh"><code><span class="k">use</span> tokio<span class="p">.</span>sync<span class="p">.</span>mpsc
-<span class="k">use</span> tokio<span class="p">.</span>time<span class="p">.</span><span class="p">(</span>sleep<span class="p">,</span> <span class="t">Duration</span><span class="p">)</span>
+<span class="k">use</span> tokio<span class="p">.</span>time<span class="p">.</span><span class="p">(</span> sleep<span class="p">,</span> <span class="t">Duration</span> <span class="p">)</span>
 
 <span class="attr">#[tokio.main]</span>
 <span class="k">async</span> <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="k">let</span> <span class="p">(</span>tx<span class="p">,</span> <span class="k">mut</span> rx<span class="p">)</span> <span class="p">=</span> mpsc<span class="p">.</span>channel<span class="p">.</span><span class="p">&lt;</span>u32<span class="p">&gt;</span> <span class="num">4</span>
+    <span class="k">let</span> <span class="p">(</span> tx<span class="p">,</span> <span class="k">mut</span> rx <span class="p">)</span> <span class="p">=</span> mpsc<span class="p">.</span>channel<span class="p">.</span><span class="p">&lt;</span>u32<span class="p">&gt;</span> <span class="num">4</span>
     tokio<span class="p">.</span>spawn <span class="p">(</span><span class="k">async</span> <span class="k">move</span><span class="p">:</span>
-        tx <span class="op">&lt;-</span> send <span class="num">7</span> <span class="op">&lt;-</span> <span class="k">await</span> <span class="op">&lt;-</span> unwrap<span class="defer">$</span>
-        <span class="p">(</span><span class="p">)</span>
-    <span class="p">)</span>
+                     tx <span class="op">&lt;-</span> send <span class="num">7</span>
+                        <span class="op">&lt;-</span> <span class="k">await</span>
+                        <span class="op">&lt;-</span> unwrap<span class="defer">$</span>
+                     <span class="p">(</span><span class="p">)</span><span class="p">)</span>
     <span class="k">let</span> got <span class="p">=</span> tokio<span class="p">.</span><span class="mac">select!</span> <span class="p">{</span>
         <span class="p">@</span><span class="p">:</span> <span class="t">Some</span> v <span class="p">:</span><span class="p">@</span> <span class="p">=</span> <span class="p">@</span><span class="p">:</span> rx <span class="op">&lt;-</span> recv<span class="defer">$</span> <span class="p">:</span><span class="p">@</span> <span class="op">=&gt;</span> <span class="p">@</span><span class="p">:</span> v <span class="p">*</span> <span class="num">2</span> <span class="p">:</span><span class="p">@</span><span class="p">,</span>
         _ <span class="p">=</span> <span class="p">@</span><span class="p">:</span> sleep <span class="p">(</span><span class="t">Duration</span><span class="p">.</span>from_secs <span class="num">1</span><span class="p">)</span> <span class="p">:</span><span class="p">@</span> <span class="op">=&gt;</span> <span class="p">@</span><span class="p">:</span> <span class="k">do</span><span class="p">:</span>
@@ -1019,7 +1020,7 @@ are in the repository, <code>examples/dsl/</code>, and tested
 <span class="p">}</span></code></pre>
 <h4 id="tracing-s-info-and-debug"><code>tracing</code>'s <code>info!</code> and <code>debug!</code></h4>
 <p><em>tracing 0.1.</em> Not a DSL in braces: the stream is a list -- fields, a message, its arguments -- so it is juxtaposed like any call, each field isolated: <code>(user = %user)</code>, <code>(?items)</code>, <code>(target: "app")</code>.</p>
-<pre class="code harsh"><code><span class="k">use</span> tracing<span class="p">.</span><span class="p">(</span>debug<span class="p">,</span> info<span class="p">)</span>
+<pre class="code harsh"><code><span class="k">use</span> tracing<span class="p">.</span><span class="p">(</span> debug<span class="p">,</span> info <span class="p">)</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     tracing_subscriber<span class="p">.</span>fmt<span class="defer">$</span>

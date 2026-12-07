@@ -183,6 +183,7 @@ pre.code:hover .copy,.copy:focus-visible{opacity:1}
 <li class="d1"><a href="#precedence">Precedence</a></li>
 <li class="d1"><a href="#closures">Closures</a></li>
 <li class="d2"><a href="#every-closure-form">Every closure form</a></li>
+<li class="d2"><a href="#operator-sections">Operator sections</a></li>
 <li class="d2"><a href="#closures-with-indented-bodies-as-arguments">Closures with indented bodies as arguments</a></li>
 <li class="d1"><a href="#statements-and-semicolons">Statements and semicolons</a></li>
 <li class="d2"><a href="#the-three-rules">The three rules</a></li>
@@ -209,6 +210,7 @@ pre.code:hover .copy,.copy:focus-visible{opacity:1}
 <li class="d2"><a href="#the-four-uses-of-parentheses">The four uses of parentheses</a></li>
 <li class="d2"><a href="#pipes-1">Pipes</a></li>
 <li class="d2"><a href="#partial-application-with-the-pipes">Partial application with the pipes</a></li>
+<li class="d2"><a href="#composition">Composition</a></li>
 <li class="d2"><a href="#functions-returning-closures">Functions returning closures</a></li>
 <li class="d1"><a href="#match">Match</a></li>
 <li class="d2"><a href="#every-match-form">Every match form</a></li>
@@ -275,6 +277,7 @@ pre.code:hover .copy,.copy:focus-visible{opacity:1}
 <blockquote>
 <p><em>Braces are for the compiler; indentation is for humans.</em> — Claude</p>
 </blockquote>
+<p>The first stable version of the syntax took three months of sleepless nights to build: sixteen to eighteen hours a day in the first month, ten to twelve in the next two. Long sessions of bug fixing and refactoring followed.</p>
 <p><strong>Rust without braces.</strong>
 <strong>Rust with pipes, partial application, comprehensions and linear algebra.</strong>
 <strong>Rust for functional programming, data science and machine learning.</strong></p>
@@ -329,7 +332,7 @@ pre.code:hover .copy,.copy:focus-visible{opacity:1}
 <p>Three rules do most of the work in Harsh, and everything else follows from them:</p>
 <ul>
 <li>A colon ending a logical line opens a block; a more-indented line anywhere else continues the current line.</li>
-<li>Application is by juxtaposition, <code>f a b</code>, and parentheses isolate <strong>one</strong> argument — a parenthesised group with commas is a tuple, always. The reason explains every case: spaces separate arguments, so an argument of several tokens is isolated, <code>f (n * 2) (-1) (&amp;x)</code>, and where nothing needs separating nothing is — a lone parameter, <code>fn greet name: &amp;str</code>, or a single argument after a constructor the program declares or <code>Some</code>, <code>Ok</code>, <code>Err</code>: <code>Some &amp;x</code>, <code>let Some mut line = row$ else:</code>. The constructors a program declares are its structs and its enums' variants — those one level under the <code>enum</code>, and those written inline after its <code>\</code> — never a record variant's fields: with a variant <code>Email</code> holding <code>first: u8</code>, a local <code>first</code> is a name and <code>first &amp; 0x7f</code> a bit-and. A range of atoms is an atom, <code>f 0..3</code>; a tuple index or a tight index applies to one atom, so a call's result is indexed isolated, <code>(f src).0</code>, <code>(f src)[i]</code>, and passed as an argument isolated again, <code>show ((f src).0)</code>.</li>
+<li>Application is by juxtaposition, <code>f a b</code>, and parentheses isolate <strong>one</strong> argument — a parenthesised group with commas is a tuple, always. The reason explains every case: spaces separate arguments, so an argument of several tokens is isolated, <code>f (n * 2) (a &lt;- b)</code>, and where nothing needs separating nothing is — a lone parameter, <code>fn greet name: &amp;str</code>, or a pattern's single binding after a constructor the program declares or <code>Some</code>, <code>Ok</code>, <code>Err</code>: <code>let Some mut line = row$ else:</code>. A prefix written tight against its atom, with a space before it, starts an argument (since 0.12.0): <code>f -1 &amp;x *p !ok &amp;mut v</code>, <code>Some &amp;x</code>. The constructors a program declares are its structs and its enums' variants — those one level under the <code>enum</code>, and those written inline after its <code>\</code> — never a record variant's fields: with a variant <code>Email</code> holding <code>first: u8</code>, a local <code>first</code> is a name and <code>first &amp; 0x7f</code> a bit-and. Rust's precedence carries over, and spacing must agree with it: a tight operator whose operand holds a space is refused (<code>0..n - 1</code>, <code>take 0..3</code>, <code>fun x+1</code>). A range is never an atom: a range argument is isolated, <code>f (0..3)</code>. A tuple index or a tight index applies to one atom, so a call's result is indexed isolated, <code>(f src).0</code>, <code>(f src)[i]</code>; that indexed group is one atom, so passed as an argument it needs nothing more, <code>show (f src).0</code> (parentheses only group).</li>
 <li><code>.</code> is the path separator and <code>&lt;-</code> is member access, both directions, no exceptions.</li>
 </ul>
 <h3 id="setting-up">Setting up</h3>
@@ -375,11 +378,11 @@ pre.code:hover .copy,.copy:focus-visible{opacity:1}
 cd hello
 hrs run</code></pre>
 <p>prints <code>Hello from Harsh</code>. The project <code>hrs new</code> creates has four files:</p>
-<pre class="code harsh"><code>hello<span class="p">/</span>
-  <span class="t">Cargo</span><span class="p">.</span>toml
-  <span class="t">Hrs</span><span class="p">.</span>toml
-  <span class="p">.</span>gitignore
-  src<span class="p">/</span>main<span class="p">.</span>hrs</code></pre>
+<pre class="code"><code>hello/
+  Cargo.toml
+  Hrs.toml
+  .gitignore
+  src/main.hrs</code></pre>
 <p><code>Hrs.toml</code> lists Harsh's dependencies — <code>hrs_std</code>, Harsh crates — and <code>Cargo.toml</code> Rust's; <code>hrs</code> handles Harsh's before Cargo runs (since 0.3.0).</p>
 <p><code>Cargo.toml</code> is a normal manifest, as cargo writes it. Each build writes the project as Rust into <code>export/</code> (0.9.0):</p>
 <pre class="code"><code>hello/
@@ -433,7 +436,7 @@ hrs &lt;input.hrs&gt; [-o out.rs] [--map out.map.json]
 </ul>
 <p>None of this is required. A <code>.hrs</code> file is plain text and <code>hrs</code> does not care which editor wrote it.</p>
 <h4 id="what-is-not-there-yet">What is not there yet</h4>
-<p>The language server, <code>hrs-lsp</code>, does on-type formatting, as described under Editors, and formatting on save — <code>hrs fmt</code> on the buffer — and, since 0.1.38, <strong>types on hover and go-to-definition</strong>, asked of rust-analyzer about the Rust the file became and mapped back to your lines (install it with <code>rustup component add rust-analyzer</code>, or have VS Code's rust-analyzer extension, whose copy is used; the answers are converted to Harsh -- <code>fn adding (x: i32) (y: i32) -&gt; i32</code> -- and a documentation example too long to convert stays Rust). They follow your last save: a line you have changed since is answered after the next. Since 0.1.39, <strong>completion</strong> too, on the text as you type it -- names, as Rust's language server offers them. If an answer is empty, set <code>HRS_LSP_LOG</code> to a file and read what was asked. Inline errors are not there yet; errors appear when you run <code>hrs check</code> or <code>hrs watch</code>, mapped to the right line. <code>hrs fmt</code> applies the layout style this guide follows: <code>hrs fmt --check</code> lists the files that would change, <code>hrs fmt</code> rewrites them in place; it changes no token and never joins lines. Design in <code>docs/FMT.md</code>.</p>
+<p>The language server, <code>hrs-lsp</code>, does on-type formatting, as described under Editors, and formatting on save — <code>hrs fmt</code> on the buffer — and, since 0.1.38, <strong>types on hover and go-to-definition</strong>, asked of rust-analyzer about the Rust the file became and mapped back to your lines (install it with <code>rustup component add rust-analyzer</code>, or have VS Code's rust-analyzer extension, whose copy is used; the answers are converted to Harsh -- <code>fn adding (x: i32) (y: i32) -&gt; i32</code> -- and a documentation example too long to convert stays Rust). They follow your last save: a line you have changed since is answered after the next. Since 0.1.39, <strong>completion</strong> too, on the text as you type it -- names, as Rust's language server offers them. If an answer is empty, set <code>HRS_LSP_LOG</code> to a file and read what was asked. Inline errors are not there yet; errors appear when you run <code>hrs check</code> or <code>hrs watch</code>, mapped to the right line. <code>hrs fmt</code> applies the layout style this guide follows: <code>hrs fmt --check</code> lists the files that would change, <code>hrs fmt --diff</code> shows each change, <code>hrs fmt</code> rewrites them in place; it changes no token, never joins lines and never stops to ask. A file with an error — a syntax error, or a layout only you can decide — is reported and left as written, and <code>hrs fmt</code> exits 1. Design in <code>docs/FMT.md</code>.</p>
 <h2 id="part-one-a-tutorial">Part one — a tutorial</h2>
 <p>The program counts words in a text and prints the most frequent ones in a chosen format. It is around sixty lines when finished and uses most of the language on the way there.</p>
 <h3 id="a-first-function">A first function</h3>
@@ -475,8 +478,8 @@ hrs &lt;input.hrs&gt; [-o out.rs] [--map out.map.json]
 </ul>
 <h3 id="a-chain-across-lines">A chain across lines</h3>
 <p><code>sorted</code> turns the map into a list ordered by count. The chain of method calls is long, so it is broken across lines: a more-indented line continues the current one, and the leading <code>&lt;-</code> makes each link visible.</p>
-<pre class="code harsh"><code><span class="k">fn</span> sorted counts<span class="p">:</span> <span class="t">HashMap</span><span class="p">&lt;</span><span class="t">String</span><span class="p">,</span> usize<span class="p">&gt;</span> <span class="op">-&gt;</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span><span class="t">String</span><span class="p">,</span> usize<span class="p">)</span><span class="p">&gt;</span><span class="p">:</span>
-    <span class="k">let</span> <span class="k">mut</span> v<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span><span class="t">String</span><span class="p">,</span> usize<span class="p">)</span><span class="p">&gt;</span> <span class="p">=</span> counts <span class="op">&lt;-</span> into_iter<span class="defer">$</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
+<pre class="code harsh"><code><span class="k">fn</span> sorted counts<span class="p">:</span> <span class="t">HashMap</span><span class="p">&lt;</span><span class="t">String</span><span class="p">,</span> usize<span class="p">&gt;</span> <span class="op">-&gt;</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span> <span class="t">String</span><span class="p">,</span> usize <span class="p">)</span><span class="p">&gt;</span><span class="p">:</span>
+    <span class="k">let</span> <span class="k">mut</span> v<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span> <span class="t">String</span><span class="p">,</span> usize <span class="p">)</span><span class="p">&gt;</span> <span class="p">=</span> counts <span class="op">&lt;-</span> into_iter<span class="defer">$</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
     v <span class="op">&lt;-</span> sort_by
         <span class="p">|</span>a<span class="p">,</span> b<span class="p">|</span><span class="p">:</span>
             b<span class="p">.</span><span class="num">1</span> <span class="op">&lt;-</span> cmp <span class="p">(</span><span class="p">&amp;</span>a<span class="p">.</span><span class="num">1</span><span class="p">)</span> <span class="op">&lt;-</span> then_with <span class="p">(</span><span class="op">||</span> a<span class="p">.</span><span class="num">0</span> <span class="op">&lt;-</span> cmp <span class="p">(</span><span class="p">&amp;</span>b<span class="p">.</span><span class="num">0</span><span class="p">)</span><span class="p">)</span>
@@ -485,7 +488,7 @@ hrs &lt;input.hrs&gt; [-o out.rs] [--map out.map.json]
 <p>The whole of <code>v &lt;- sort_by |a, b|: …</code> is one statement — the closure is an expression inside it — so it ends with <code>;</code> in the Rust because another statement follows it, exactly as any statement does. The <code>v</code> on the last line is the function's value.</p>
 <h3 id="pipes">Pipes</h3>
 <p>The three functions compose into a pipeline. <code>|&gt;</code> passes the values on its left to the function on its right — and if fewer are given than the function takes, the rest is deferred as a closure, which is how the pipes double as partial application. Here every function takes one value, so each step is a plain call.</p>
-<pre class="code harsh"><code><span class="k">fn</span> pipeline text<span class="p">:</span> <span class="p">&amp;</span>str <span class="op">-&gt;</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span><span class="t">String</span><span class="p">,</span> usize<span class="p">)</span><span class="p">&gt;</span><span class="p">:</span>
+<pre class="code harsh"><code><span class="k">fn</span> pipeline text<span class="p">:</span> <span class="p">&amp;</span>str <span class="op">-&gt;</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span> <span class="t">String</span><span class="p">,</span> usize <span class="p">)</span><span class="p">&gt;</span><span class="p">:</span>
     text <span class="op">|&gt;</span> tokenize <span class="op">|&gt;</span> <span class="p">(</span><span class="p">|</span>w<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="t">String</span><span class="p">&gt;</span><span class="p">|</span> count <span class="p">(</span><span class="p">&amp;</span>w<span class="p">)</span><span class="p">)</span> <span class="op">|&gt;</span> sorted</code></pre>
 <ul>
 <li><code>text |&gt; tokenize</code> is <code>tokenize(text)</code>; the chain reads left to right.</li>
@@ -516,14 +519,14 @@ g <span class="num">2.0</span> <span class="num">0.5</span>                     
         width<span class="p">:</span> usize</code></pre>
 <p>An enum body lists its variants one per line, and nothing marks the body: only a name can follow <code>enum</code>, so the deeper lines can only be variants. Each variant is one of the three struct forms: <code>Plain</code> is unit-like, a tuple variant would be <code>Circle f64</code> — the payload types juxtaposed after the name — and <code>Boxed</code> is a record variant whose fields are indented beneath it, or written <code>Boxed\ width: usize</code> on one line when that reads better.</p>
 <pre class="code harsh"><code><span class="k">struct</span> <span class="t">Report</span>
-    counts<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span><span class="t">String</span><span class="p">,</span> usize<span class="p">)</span><span class="p">&gt;</span>
+    counts<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span> <span class="t">String</span><span class="p">,</span> usize <span class="p">)</span><span class="p">&gt;</span>
     format<span class="p">:</span> <span class="t">Format</span>
 
 <span class="k">impl</span> <span class="t">Report</span>
-    <span class="k">fn</span> new <span class="p">(</span>counts<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span><span class="t">String</span><span class="p">,</span> usize<span class="p">)</span><span class="p">&gt;</span><span class="p">)</span> <span class="p">(</span>format<span class="p">:</span> <span class="t">Format</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="k">Self</span><span class="p">:</span>
+    <span class="k">fn</span> new <span class="p">(</span>counts<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span> <span class="t">String</span><span class="p">,</span> usize <span class="p">)</span><span class="p">&gt;</span><span class="p">)</span> <span class="p">(</span>format<span class="p">:</span> <span class="t">Format</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="k">Self</span><span class="p">:</span>
         <span class="t">Report</span>\ counts<span class="p">,</span> format
 
-    <span class="k">fn</span> top <span class="p">(</span><span class="p">&amp;</span><span class="k">self</span><span class="p">)</span> <span class="p">(</span>n<span class="p">:</span> usize<span class="p">)</span> <span class="op">-&gt;</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span><span class="t">String</span><span class="p">,</span> usize<span class="p">)</span><span class="p">&gt;</span><span class="p">:</span>
+    <span class="k">fn</span> top <span class="p">(</span><span class="p">&amp;</span><span class="k">self</span><span class="p">)</span> <span class="p">(</span>n<span class="p">:</span> usize<span class="p">)</span> <span class="op">-&gt;</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span> <span class="t">String</span><span class="p">,</span> usize <span class="p">)</span><span class="p">&gt;</span><span class="p">:</span>
         <span class="k">self</span> <span class="op">&lt;-</span> counts <span class="op">&lt;-</span> iter<span class="defer">$</span> <span class="op">&lt;-</span> take n <span class="op">&lt;-</span> cloned<span class="defer">$</span> <span class="op">&lt;-</span> collect<span class="defer">$</span></code></pre>
 <p>Struct fields go one per line with no commas, and the declaration's body follows its name with no mark. A struct is built with <code>\</code>: <code>Report\ counts, format</code> — see "Building a struct".</p>
 <h3 id="matching">Matching</h3>
@@ -688,7 +691,7 @@ all: it is written in the macro's braces, as Rust, with Harsh in its holes
 <li>Braces are not a region of free layout. In Harsh code they are Rust's one-line block, <code>{ let u = 3; u * u }</code>, and a <code>{</code> with its <code>}</code> on different lines is an error; in a Rust macro's own language they belong to the macro, which may break them as it likes.</li>
 </ul>
 <h4 id="layout-style">Layout style</h4>
-<p><code>hrs fmt</code> applies everything in this section — <code>hrs fmt --check</code> lists the files that would change, <code>hrs fmt</code> rewrites them, the editors format on save — and it changes no token and never joins lines: it adds the breaks the style asks for and puts every line at its column.</p>
+<p><code>hrs fmt</code> applies everything in this section — <code>hrs fmt --check</code> lists the files that would change, <code>hrs fmt --diff</code> shows the changes, <code>hrs fmt</code> rewrites them, the editors format on save — and it changes no token and never joins lines: it adds the breaks the style asks for and puts every line at its column.</p>
 <p>The layout rules require a block to be indented past its <em>statement</em>. The recommended style is stricter: <strong>a block's lines are indented past the column of the construct that opened it</strong>, so a header and its body form one shape. When the opener is the first token on its line — <code>fn</code>, <code>if</code>, a <code>match</code> at the margin — the two rules coincide. They differ only when the opener is mid-line, and that is where the weaker form reads badly: the header far right, the body far left, nothing joining them.</p>
 <p>The way to keep the opener at the start of its line is to break after <code>=</code>, so the closure or <code>match</code> begins the continuation and its body indents from there:</p>
 <pre class="code harsh"><code><span class="k">let</span> a <span class="p">=</span>                           not      <span class="k">let</span> a <span class="p">=</span> <span class="p">|</span>x<span class="p">:</span> i32<span class="p">|</span> <span class="op">-&gt;</span> i32<span class="p">:</span>
@@ -724,7 +727,7 @@ v <span class="op">&lt;-</span> iter<span class="defer">$</span>                
     <span class="op">&lt;-</span> map <span class="p">(</span><span class="p">|</span>path<span class="p">|</span> fetch path<span class="p">)</span>
     <span class="op">&lt;-</span> collect<span class="defer">$</span></code></pre>
 <p>A chain is a run of arrows each applied to the result of the one before. The four arrows of <code>self &lt;- width &gt; other &lt;- width &amp;&amp; self &lt;- height &gt; other &lt;- height</code> are four chains of one link each, on four operands, and the rule leaves that line alone. <code>hrs fmt</code> applies all of this.</p>
-<p>When the chain has a left-hand side, break after <code>=</code>; the <code>=</code> always ends its line and never starts one. A block-bodied closure, if one is needed, is isolated in parentheses with the <code>)</code> on its own line:</p>
+<p>When the chain has a left-hand side, break after <code>=</code>; the <code>=</code> always ends its line and never starts one. A block-bodied closure, if one is needed, is isolated in parentheses, and the <code>)</code> ends its last line — parens belong to the argument they isolate:</p>
 <pre class="code harsh"><code><span class="k">let</span> d<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span> <span class="p">=</span>                 not      <span class="k">let</span> d<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span> <span class="p">=</span> v <span class="op">&lt;-</span> iter<span class="defer">$</span> <span class="op">&lt;-</span> map <span class="p">(</span><span class="p">|</span>x<span class="p">|</span><span class="p">:</span>
     v <span class="op">&lt;-</span> iter<span class="defer">$</span>                                   x <span class="p">*</span> <span class="num">10</span>
       <span class="op">&lt;-</span> map <span class="p">(</span><span class="p">|</span>x<span class="p">|</span> x <span class="p">*</span> <span class="num">10</span><span class="p">)</span>                      <span class="p">)</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
@@ -732,29 +735,42 @@ v <span class="op">&lt;-</span> iter<span class="defer">$</span>                
 
 <span class="k">let</span> d<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span> <span class="p">=</span>                 not      <span class="k">let</span> d<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span>
     v <span class="op">&lt;-</span> iter<span class="defer">$</span>                               <span class="p">=</span> v <span class="op">&lt;-</span> iter<span class="defer">$</span>
-      <span class="op">&lt;-</span> map <span class="p">(</span>                                     <span class="op">&lt;-</span> map <span class="p">(</span><span class="p">|</span>x<span class="p">|</span> x <span class="p">*</span> <span class="num">10</span><span class="p">)</span>
-             <span class="p">|</span>x<span class="p">|</span><span class="p">:</span>                                  <span class="op">&lt;-</span> collect<span class="defer">$</span>
-                 x <span class="p">*</span> <span class="num">10</span>
-         <span class="p">)</span>
+      <span class="op">&lt;-</span> map <span class="p">(</span><span class="p">|</span>x<span class="p">|</span><span class="p">:</span>                                 <span class="op">&lt;-</span> map <span class="p">(</span><span class="p">|</span>x<span class="p">|</span> x <span class="p">*</span> <span class="num">10</span><span class="p">)</span>
+                  <span class="k">let</span> y <span class="p">=</span> x <span class="p">*</span> <span class="num">10</span>                   <span class="op">&lt;-</span> collect<span class="defer">$</span>
+                  y <span class="p">+</span> <span class="num">1</span><span class="p">)</span>
       <span class="op">&lt;-</span> collect<span class="defer">$</span></code></pre>
-<p>Every bracket group — the parentheses isolating an argument, a tuple's, a list's brackets, a macro's — has an <strong>anchor</strong>: the callee when a name precedes the bracket (<code>map (</code>, <code>foo.bar (</code>), the bracket itself when nothing does (<code>let t = (</code>). The group's contents are one unit past the anchor, and its closer stands on its own line under the anchor. The group then has one shape wherever it sits, and the shape survives a rename, since no column depends on the length of a name. Inside the brackets, Rust's rules hold as always — a tuple or array spelled one element per line keeps its commas:</p>
+<p>Isolation parens are not call syntax: they belong to the argument, not to the function's name, so a <code>(</code> never ends a line after its callee — <code>&lt;- map (</code> with <code>|x|:</code> on the next line is the style of JavaScript, not Harsh's. A short callee keeps its argument on its line; when the argument, its body one unit past its own header, would pass the width, the <code>(</code> goes down with it, one unit past the callee:</p>
+<pre class="code harsh"><code>v <span class="op">&lt;-</span> apply_this_function_to_every_element_of_it
+         <span class="p">(</span><span class="p">|</span>n<span class="p">|</span><span class="p">:</span>
+              n <span class="p">+</span> <span class="num">1</span><span class="p">)</span></code></pre>
+<p>A <strong>tuple or an array</strong> has a space inside its brackets, <code>( 1, "a" )</code>, <code>[ 1, 2, 3 ]</code>; a long one goes one item per line, the opener with the first item, the items under it, and the closer ending the last — a closer never takes a line of its own:</p>
 <pre class="code harsh"><code><span class="k">let</span> t <span class="p">=</span>                           <span class="k">let</span> xs <span class="p">=</span>
-    <span class="p">(</span>                                 <span class="p">[</span>
-        <span class="num">1</span><span class="p">,</span>                                <span class="num">1</span><span class="p">,</span>
-        <span class="num">2</span>                                 <span class="num">2</span>
-    <span class="p">)</span>                                 <span class="p">]</span></code></pre>
+    <span class="p">(</span> <span class="str">"longvalues"</span><span class="p">,</span>                   <span class="p">[</span> <span class="num">1_000_000</span><span class="p">,</span>
+      <span class="num">12</span><span class="p">,</span>                               <span class="num">2_000_000</span><span class="p">,</span>
+      <span class="str">"relatively long"</span> <span class="p">)</span>               <span class="num">3_000_000</span> <span class="p">]</span></code></pre>
+<p>Tuples in types and patterns are tuples too, <code>-&gt; ( i32, String )</code>, <code>let ( a, b ) = pair</code>. Isolation parens stay tight, <code>f (n * 2)</code>; so do a slice type <code>[i32]</code>, a repeat <code>[0; 4]</code> and a one-item <code>[7]</code>. The transpiler reads the tight forms as well; a trailing comma is as written. A <code>use</code> group — Rust's <code>::{}</code> — is part of a path: one line while it fits, <code>use std.io.( self, Write )</code>, folded under the path's first dot when it does not:</p>
+<pre class="code harsh"><code><span class="k">use</span> std<span class="p">.</span>collections<span class="p">.</span>hash_map
+                   <span class="p">.</span><span class="p">(</span> <span class="t">Entry</span><span class="p">,</span>
+                      <span class="t">HashMap</span> <span class="p">)</span></code></pre>
+<p>A <strong>literal inside an array or a tuple is isolated</strong>, the last item too: the bracket's commas and the literal's are two kinds, and only the parens tell them apart. Unisolated, it is a syntax error for every tool — which items were meant is the writer's to say:</p>
+<pre class="code harsh"><code><span class="k">let</span> events <span class="p">=</span>
+    <span class="p">[</span> <span class="t">Event</span><span class="p">.</span><span class="t">PageLoad</span><span class="p">,</span>
+      <span class="p">(</span><span class="t">Event</span><span class="p">.</span><span class="t">Paste</span>\ text <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"hi"</span><span class="p">,</span> at <span class="p">=</span> <span class="num">3</span><span class="p">)</span> <span class="p">]</span></code></pre>
 <p>A call with several arguments does not use parentheses this way — a parenthesised group is one argument — so it breaks by juxtaposition, each argument a continuation line one unit past the callee, and there is no closer:</p>
 <pre class="code harsh"><code><span class="k">let</span> t <span class="p">=</span>
     compute
         <span class="num">1</span>
         <span class="num">2</span></code></pre>
 <p>Breaking after <code>=</code> is again what puts the anchor at the start of its line; <code>let xs = [</code> with the elements one unit past the <code>[</code> and the <code>]</code> under it is accepted and the same rule, only wider. Braces are not in this sentence: <code>{</code> is Rust's, and what follows it is laid out by Rust's rules.</p>
-<p>One compact form is accepted: when the nested construct begins on the same line as the bracket and its body is a single line, the closer ends that line rather than taking one of its own —</p>
+<p>A block inside a group has its body one unit past its own header — the <code>|x|</code>, not the line — and the <code>)</code> ends the body's last line, however many lines it has; a <code>)</code> after a line comment stays alone, and a block ending with its discard line <code>()</code> closes as <code>())</code>. The rule holds wherever the group stands, nested in another group or a literal:</p>
 <pre class="code harsh"><code>v <span class="op">&lt;-</span> iter<span class="defer">$</span>
   <span class="op">&lt;-</span> map <span class="p">(</span><span class="p">|</span>x<span class="p">|</span><span class="p">:</span>
               x <span class="p">*</span> <span class="num">10</span><span class="p">)</span>
-  <span class="op">&lt;-</span> collect<span class="defer">$</span></code></pre>
-<p>— the body still one unit past the construct that opened it (<code>|x|</code>, not the line). With a body of more than one line the closer goes back under the anchor; a closer at the end of an arbitrary last statement is the trailing-comma problem in a new coat.</p>
+  <span class="op">&lt;-</span> collect<span class="defer">$</span>
+thread<span class="p">.</span>scope <span class="p">(</span><span class="p">|</span>s<span class="p">|</span><span class="p">:</span>
+                  <span class="k">let</span> _ <span class="p">=</span> s <span class="op">&lt;-</span> spawn <span class="p">(</span><span class="k">move</span> <span class="op">||</span><span class="p">:</span>
+                                               value <span class="op">+=</span> <span class="num">1</span><span class="p">)</span><span class="p">)</span></code></pre>
+<p><code>move</code> is a modifier: the closure's header is its <code>||</code>.</p>
 <p>When the receiver is long — a long name, or a path call — it takes the continuation line alone and the arrows hang under it, one level in:</p>
 <pre class="code harsh"><code><span class="k">let</span> listener <span class="p">=</span>
     <span class="t">TcpListener</span><span class="p">.</span>bind <span class="str">"127.0.0.1:8089"</span>
@@ -762,22 +778,42 @@ v <span class="op">&lt;-</span> iter<span class="defer">$</span>                
         <span class="op">&lt;-</span> unwrap<span class="defer">$</span></code></pre>
 <p>None of this is enforced by the transpiler; all of it is what the formatter will produce. Every form on this page, on both sides, is valid Harsh.</p>
 <h5 id="breaking-long-lines">Breaking long lines</h5>
-<p>The rules the Harsh in this guide and the books is written by (2026-09-29).
-They are for people writing Harsh. The transpiler accepts every form;
-<code>hrs fmt</code> applies what can be counted -- chains, lists and <code>if</code> chains of
-three or more, and calls made long by long arguments -- and leaves the rest
-to the writer: a literal inside a literal, an <code>if</code> of three clauses as a
-<code>let</code>'s value (it takes <code>do:</code>), a call deep inside another, and an inline
-<code>if c: a else: b</code> -- too long, write it as a block <code>if</code>, each value beneath
-its branch:</p>
+<p>The rules the Harsh in this guide and the books is written by (2026-09-29,
+extended in 0.11.0). They are for people writing Harsh; <code>hrs fmt</code> applies
+what can be counted -- chains, lists and <code>if</code> chains of three or more, calls
+made long by long arguments, an inline <code>if</code> too long, an isolated literal or
+an arm's value too long -- and leaves the rest to the writer: a literal
+inside a literal on one line, an <code>if</code> of three clauses as a <code>let</code>'s value
+(it takes <code>do:</code>), a call deep inside another.</p>
+<p><strong>An inline <code>if c: a else: b</code> too long</strong> goes on two lines, the <code>else</code> under
+its <code>if</code>; still too long there, it takes the block form, each value beneath
+its branch. As a value it starts its own line first:</p>
 <pre class="code harsh"><code><span class="k">let</span> what <span class="p">=</span>
+    <span class="k">if</span> s <span class="op">&lt;-</span> subject <span class="op">&lt;-</span> is_empty<span class="defer">$</span><span class="p">:</span> s <span class="op">&lt;-</span> body <span class="op">&lt;-</span> clone<span class="defer">$</span>
+    <span class="k">else</span><span class="p">:</span> s <span class="op">&lt;-</span> subject <span class="op">&lt;-</span> clone<span class="defer">$</span>
+
+<span class="k">let</span> what <span class="p">=</span>
     <span class="k">if</span> s <span class="op">&lt;-</span> subject <span class="op">&lt;-</span> is_empty<span class="defer">$</span><span class="p">:</span>
         s <span class="op">&lt;-</span> body <span class="op">&lt;-</span> clone<span class="defer">$</span>
     <span class="k">else</span><span class="p">:</span>
         s <span class="op">&lt;-</span> subject <span class="op">&lt;-</span> clone<span class="defer">$</span></code></pre>
-<p>Never break an inline <code>if</code> at its <code>&lt;-</code>: the condition and both values end up
-on one column, and a link after <code>else:</code> reads as if it applied to the whole
-<code>if</code> when it applies to the <code>else</code> value only.</p>
+<p><strong>A value after <code>return</code> or <code>break</code> stays on their line.</strong> A bare <code>return</code>
+returns nothing, so a deeper line after it means nothing and is refused --
+by <code>hrs fmt</code> too, since which was meant is the writer's. A chain's arrows go
+under its first arrow, or one unit past a long receiver; a literal's fields
+one unit past its name; a block value's body relative to its own header:</p>
+<pre class="code harsh"><code><span class="k">return</span> items <span class="op">&lt;-</span> iter<span class="defer">$</span>                   <span class="k">return</span> very_long_item_name
+             <span class="op">&lt;-</span> filter <span class="p">(</span><span class="p">|</span>n<span class="p">|</span> <span class="p">*</span><span class="p">*</span>n <span class="p">&gt;</span> <span class="num">10</span><span class="p">)</span>              <span class="op">&lt;-</span> iter<span class="defer">$</span>
+             <span class="op">&lt;-</span> sum<span class="defer">$</span>                               <span class="op">&lt;-</span> sum<span class="defer">$</span>
+<span class="k">return</span> <span class="t">LiveData</span>\                        <span class="k">return</span> <span class="k">if</span> c<span class="p">:</span>
+           rpm <span class="p">=</span> <span class="num">0.0</span>                                <span class="num">1</span>
+           coolant_c <span class="p">=</span> <span class="num">20.0</span>                     <span class="k">else</span><span class="p">:</span>
+                                                    <span class="num">2</span></code></pre>
+<p><code>else</code> stands under its <code>if</code>, always; <code>hrs check</code> and <code>hrs build</code> refuse it
+anywhere else, and <code>hrs fmt</code> moves it. Never break an inline <code>if</code> at its
+<code>&lt;-</code>: the condition and both values end up on one column, and a link after
+<code>else:</code> reads as if it applied to the whole <code>if</code> when it applies to the
+<code>else</code> value only.</p>
 <ul>
 <li><strong>A chain of more than two steps</strong> — three or more <code>&lt;-</code> in one chain — is
   broken: the value goes on the line after the <code>=</code>, and each step beneath the
@@ -821,9 +857,10 @@ on one column, and a link after <code>else:</code> reads as if it applied to the
 <ul>
 <li><strong>Long function and macro calls caused by long arguments, not the number of
   arguments,</strong> go vertical: the name on its own line, each argument beneath
-  it, one per line. It is the length of the arguments that decides — a long list of short
+  it, one per line, the first too. It is the length of the arguments that decides — a long list of short
   arguments stays on its line (<code>v~ 2 3 5 6 7 8 8 89 9 …</code>), and a short call
-  with one long argument breaks. Some calls sit on the fence; the writer
+  with one long argument breaks. A template string counts as a long argument
+  when it is half the width or more — a sentence, not a row of <code>{}</code>. Some calls sit on the fence; the writer
   decides. Where an argument's position is awkward — deep inside another
   call, after a <code>=&gt;</code> — naming it first often reads better than breaking.</li>
 </ul>
@@ -850,8 +887,8 @@ message <span class="op">&lt;-</span> send_to_reviewer_queue_for_second_pass
 <ul>
 <li><strong>A literal holding another literal</strong>: on one line the inner one is
   parenthesised — the transpiler refuses it otherwise, since where it ends
-  cannot be seen: <code>inner = (Animal\\ name = "Rex"), good = true</code> when <code>good</code>
-  is the outer literal's, <code>inner = (Animal\\ name = "Rex", good = true)</code> when
+  cannot be seen: <code>inner = (Animal\ name = "Rex"), good = true</code> when <code>good</code>
+  is the outer literal's, <code>inner = (Animal\ name = "Rex", good = true)</code> when
   it is the inner's. Or the outer literal goes one field per line, where the
   line ends the inner one:</li>
 </ul>
@@ -859,6 +896,19 @@ message <span class="op">&lt;-</span> send_to_reviewer_queue_for_second_pass
     <span class="t">Dog</span>\
         inner <span class="p">=</span> <span class="t">Animal</span>\ name <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"Rex"</span>
         good <span class="p">=</span> <span class="k">true</span></code></pre>
+<ul>
+<li><strong>An isolated literal too long</strong> — an argument, an item — goes one field
+  per line, the fields one unit past its name, and its <code>)</code> ends the last
+  field's line. <strong>An arm's value too long</strong> goes to a fresh line, one unit in.</li>
+</ul>
+<pre class="code harsh"><code>cards <span class="op">&lt;-</span> push <span class="p">(</span><span class="t">Card</span>\
+                   id <span class="p">=</span> <span class="num">2</span>
+                   title <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"Review the yearly figures"</span><span class="p">)</span>
+<span class="k">let</span> t <span class="p">=</span>
+    <span class="k">match</span> kind\
+        <span class="t">Kind</span><span class="p">.</span><span class="t">Report</span> <span class="op">=&gt;</span>
+            <span class="mac">format!</span> <span class="str">"{} report for {}, filed by {}"</span> period customer clerk
+        _ <span class="op">=&gt;</span> <span class="t">String</span><span class="p">.</span>new<span class="defer">$</span></code></pre>
 <h4 id="blank-lines-and-comments">Blank lines and comments</h4>
 <ul>
 <li>Blank lines are insignificant. Up to two consecutive blank lines are preserved in the output.</li>
@@ -1019,8 +1069,8 @@ it becomes.</p>
 <p>Application, chains, and operators:</p>
 <pre class="code harsh"><code><span class="k">let</span> a <span class="p">=</span> f<span class="defer">$</span>                              <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span><span class="p">)</span><span class="p">;</span>
 <span class="k">let</span> a <span class="p">=</span> f a b                           <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="p">;</span>
-<span class="k">let</span> a <span class="p">=</span> f <span class="p">(</span><span class="p">-</span><span class="num">1</span><span class="p">)</span> <span class="p">(</span><span class="p">&amp;</span>x<span class="p">)</span> <span class="p">(</span><span class="p">*</span>y<span class="p">)</span> <span class="p">(</span>a <span class="p">+</span> b<span class="p">)</span>        <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span><span class="p">-</span><span class="num">1</span><span class="p">,</span> <span class="p">&amp;</span>x<span class="p">,</span> <span class="p">*</span>y<span class="p">,</span> a <span class="p">+</span> b<span class="p">)</span><span class="p">;</span>
-<span class="k">let</span> a <span class="p">=</span> <span class="t">T</span><span class="p">.</span>new <span class="str">"s"</span> <span class="op">&lt;-</span> run <span class="p">(</span><span class="p">&amp;</span><span class="k">mut</span> p<span class="p">)</span>       <span class="k">let</span> a <span class="p">=</span> <span class="t">T</span><span class="op">::</span>new<span class="p">(</span><span class="str">"s"</span><span class="p">)</span><span class="p">.</span>run<span class="p">(</span><span class="p">&amp;</span><span class="k">mut</span> p<span class="p">)</span><span class="p">;</span>
+<span class="k">let</span> a <span class="p">=</span> f <span class="p">-</span><span class="num">1</span> <span class="p">&amp;</span>x <span class="p">*</span>y <span class="p">(</span>a <span class="p">+</span> b<span class="p">)</span>              <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span><span class="p">-</span><span class="num">1</span><span class="p">,</span> <span class="p">&amp;</span>x<span class="p">,</span> <span class="p">*</span>y<span class="p">,</span> a <span class="p">+</span> b<span class="p">)</span><span class="p">;</span>
+<span class="k">let</span> a <span class="p">=</span> <span class="t">T</span><span class="p">.</span>new <span class="str">"s"</span> <span class="op">&lt;-</span> run <span class="p">&amp;</span><span class="k">mut</span> p         <span class="k">let</span> a <span class="p">=</span> <span class="t">T</span><span class="op">::</span>new<span class="p">(</span><span class="str">"s"</span><span class="p">)</span><span class="p">.</span>run<span class="p">(</span><span class="p">&amp;</span><span class="k">mut</span> p<span class="p">)</span><span class="p">;</span>
 <span class="k">let</span> a <span class="p">=</span> x <span class="op">&lt;-</span> f a <span class="op">&lt;-</span> g b                 <span class="k">let</span> a <span class="p">=</span> x<span class="p">.</span>f<span class="p">(</span>a<span class="p">)</span><span class="p">.</span>g<span class="p">(</span>b<span class="p">)</span><span class="p">;</span>
 <span class="k">let</span> a <span class="p">=</span> f a b <span class="op">&lt;-</span> m<span class="defer">$</span>                     <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span>a<span class="p">,</span> b<span class="p">)</span><span class="p">.</span>m<span class="p">(</span><span class="p">)</span><span class="p">;</span>
 <span class="k">let</span> a <span class="p">=</span> x <span class="op">&lt;-</span> field                      <span class="k">let</span> a <span class="p">=</span> x<span class="p">.</span>field<span class="p">;</span>
@@ -1047,14 +1097,35 @@ it becomes.</p>
 <span class="k">let</span> a <span class="p">=</span> a <span class="op">|&gt;</span> f <span class="op">|&gt;</span> g                     <span class="k">let</span> a <span class="p">=</span> g<span class="p">(</span>f<span class="p">(</span>a<span class="p">)</span><span class="p">)</span><span class="p">;</span>
 <span class="k">let</span> a <span class="p">=</span> <span class="p">(</span>f x<span class="p">)</span> <span class="op">|&gt;</span> g                      <span class="k">let</span> a <span class="p">=</span> g<span class="p">(</span>f<span class="p">(</span>x<span class="p">)</span><span class="p">)</span><span class="p">;</span>
 <span class="k">let</span> a <span class="p">=</span> f <span class="op">&lt;|</span> g <span class="op">&lt;|</span> x                     <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span>g<span class="p">(</span>x<span class="p">)</span><span class="p">)</span><span class="p">;</span>
-<span class="k">let</span> a <span class="p">=</span> <span class="p">(</span>a <span class="op">|&gt;</span> f<span class="p">)</span> <span class="p">+</span> <span class="num">1</span>                    <span class="k">let</span> a <span class="p">=</span> <span class="p">(</span>f<span class="p">(</span>a<span class="p">)</span><span class="p">)</span> <span class="p">+</span> <span class="num">1</span><span class="p">;</span></code></pre>
+<span class="k">let</span> a <span class="p">=</span> <span class="p">(</span>a <span class="op">|&gt;</span> f<span class="p">)</span> <span class="p">+</span> <span class="num">1</span>                    <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span>a<span class="p">)</span> <span class="p">+</span> <span class="num">1</span><span class="p">;</span></code></pre>
 <p><code>a |&gt; f + 1</code> is refused — after a pipe's function only <code>&lt;|</code> may follow — and
 <code>x + 1 |&gt; f</code> too: a pipe's left side is atoms. And the traps, each of which
-transpiles to something that is not a call:</p>
-<pre class="code harsh"><code><span class="k">let</span> a <span class="p">=</span> f <span class="p">-</span><span class="num">1</span>                            <span class="k">let</span> a <span class="p">=</span> f <span class="p">-</span><span class="num">1</span><span class="p">;</span>         subtraction<span class="p">:</span> write f <span class="p">(</span><span class="p">-</span><span class="num">1</span><span class="p">)</span>
-<span class="k">let</span> a <span class="p">=</span> f <span class="p">*</span>x                            <span class="k">let</span> a <span class="p">=</span> f <span class="p">*</span>x<span class="p">;</span>         multiplication<span class="p">:</span> write f <span class="p">(</span><span class="p">*</span>x<span class="p">)</span>
+transpiles to something other than what it may look like:</p>
+<pre class="code harsh"><code><span class="k">let</span> a <span class="p">=</span> f <span class="p">-</span><span class="num">1</span>                            <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span><span class="p">-</span><span class="num">1</span><span class="p">)</span><span class="p">;</span>        a call<span class="p">:</span> subtraction is f <span class="p">-</span> <span class="num">1</span> or f<span class="p">-</span><span class="num">1</span>
+<span class="k">let</span> a <span class="p">=</span> f <span class="p">*</span>x                            <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span><span class="p">*</span>x<span class="p">)</span><span class="p">;</span>        a call<span class="p">:</span> multiplication is f <span class="p">*</span> x
 <span class="k">let</span> a <span class="p">=</span> f x <span class="op">|&gt;</span> g                        <span class="k">let</span> a <span class="p">=</span> g<span class="p">(</span>f<span class="p">,</span> x<span class="p">)</span><span class="p">;</span>      two values piped<span class="p">:</span> write <span class="p">(</span>f x<span class="p">)</span> <span class="op">|&gt;</span> g
 <span class="k">let</span> a <span class="p">=</span> f a<span class="p">.</span>b                           <span class="k">let</span> a <span class="p">=</span> f<span class="p">(</span>a<span class="op">::</span>b<span class="p">)</span><span class="p">;</span>      a path<span class="p">:</span> the field is a <span class="op">&lt;-</span> b</code></pre>
+<p>Spacing agrees with precedence (since 0.12.0). An operator written tight
+binds, to the eye, before what is spaced around it; when one of its operands
+holds a space -- a call, a spaced operator -- the line is refused, the
+message naming both ways to isolate it. Equal spacing never misleads:</p>
+<pre class="code harsh"><code><span class="k">let</span> a <span class="p">=</span> n<span class="p">-</span><span class="num">1</span>                             <span class="com">// accepted: n - 1</span>
+<span class="k">for</span> i <span class="k">in</span> <span class="num">0..n</span><span class="p">-</span><span class="num">1</span><span class="p">:</span>                        <span class="com">// accepted: 0..(n - 1)</span>
+<span class="k">for</span> i <span class="k">in</span> <span class="num">0..n</span> <span class="p">-</span> <span class="num">1</span><span class="p">:</span>                      <span class="com">// refused: 0..(n - 1)</span>
+<span class="k">let</span> r <span class="p">=</span> a <span class="p">+</span> <span class="num">1..b</span> <span class="p">*</span> <span class="num">2</span>                    <span class="com">// refused: (a + 1)..(b * 2)</span>
+<span class="k">let</span> s <span class="p">=</span> take <span class="num">0..3</span>                       <span class="com">// refused: take (0..3), or (take 0)..3</span>
+<span class="k">let</span> k <span class="p">=</span> fun x<span class="p">+</span><span class="num">1</span>                         <span class="com">// refused: fun x + 1, or fun (x+1)</span>
+<span class="k">let</span> m <span class="p">=</span> flags<span class="p">&amp;</span>mask                      <span class="com">// accepted: bit-and, as flags &amp; mask; flags &amp;mask passes a reference</span>
+<span class="k">let</span> c <span class="p">=</span> f a<span class="p">&lt;</span>b                           <span class="com">// refused: (f a)&lt;b, or f (a&lt;b), or f a &lt; b</span>
+<span class="k">let</span> d <span class="p">=</span> x<span class="p">+</span> <span class="num">1</span>                            <span class="com">// refused: x+1 or x + 1, tight or spaced on both sides</span>
+<span class="k">let</span> e <span class="p">=</span> f <span class="p">(</span><span class="p">-</span><span class="num">1</span><span class="p">)</span>                          <span class="com">// f(-1): parentheses only group</span>
+<span class="k">let</span> g <span class="p">=</span> x <span class="p">+</span> <span class="p">-</span> y                         <span class="com">// refused: a unary minus stands against what it negates, x + -y</span>
+<span class="k">let</span> h <span class="p">=</span> x <span class="p">&lt;</span><span class="op">&lt;-</span> <span class="num">1</span>                         <span class="com">// refused: &lt;&lt;- is reserved; a shift by a negative is x &lt;&lt; -1</span></code></pre>
+<p>A unary minus stands against what it negates, always (the user, 2026-12-06): <code>-y</code>, <code>(-1)</code>, <code>x + -y</code>, <code>x - -y</code>. Written apart, <code>- y</code>, it reads as a binary minus missing its left side, beside <code>&lt;-</code>, and it is refused. A minus after an operand is binary, spaced or tight, <code>a - b</code> or <code>a-b</code>. <code>!</code> and <code>*</code> are not judged: they are no arithmetic. And <code>&lt;&lt;-</code>, in any spacing, is reserved for a binding form a later Harsh may have: a shift by a negative is written <code>x &lt;&lt; -1</code>.</p>
+<p>A tight <code>&lt;</code> or <code>&gt;</code> is judged like any operator, but not the angles of a
+generic list: after a <code>.</code> (<code>parse.&lt;Vec&lt;u8&gt;&gt;$</code>), in a type, on a header line,
+in a qualified path. An operator spaced on one side only is refused, as <code>&lt;-</code>
+is; space on the left only, <code>a -b</code>, starts an argument instead.</p>
 <h3 id="closures">Closures</h3>
 <p>A closure body may be indented, using either <code>|x|:</code> or <code>|x| do:</code> — the two are identical, because <code>do:</code> is the existing bare-block marker and a closure body is a brace block.</p>
 <pre class="code harsh"><code><span class="k">let</span> f <span class="p">=</span>
@@ -1095,6 +1166,22 @@ transpiles to something that is not a call:</p>
 <ul>
 <li><code>|x|:</code> and <code>|x| do:</code> are the same thing. <code>do:</code> is the ordinary bare-block marker and a closure body is a brace block.</li>
 <li>A closure with an inline body inside a call <strong>must</strong> be isolated in parentheses, because <code>|</code> is also an operator and only the block-header position is unambiguous.</li>
+</ul>
+<h4 id="operator-sections">Operator sections</h4>
+<p>A section is a one-parameter closure written with its operator alone, inside
+its own bars: <code>||+ 1||</code> is <code>|x| x + 1</code>, <code>||10 -||</code> is <code>|x| 10 - x</code>. It is an
+atom, so it needs no isolating parentheses.</p>
+<pre class="code harsh"><code><span class="k">let</span> v <span class="p">=</span> <span class="mac">vec!</span> <span class="num">1</span> <span class="num">2</span> <span class="num">3</span>
+<span class="k">let</span> doubled<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span> <span class="p">=</span> v <span class="op">&lt;-</span> iter<span class="defer">$</span> <span class="op">&lt;-</span> map <span class="op">||</span><span class="p">*</span> <span class="num">2</span><span class="op">||</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>    <span class="com">// |x| x * 2</span>
+<span class="k">let</span> from_ten<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span> <span class="p">=</span> v <span class="op">&lt;-</span> iter<span class="defer">$</span> <span class="op">&lt;-</span> map <span class="op">||</span><span class="num">10</span> <span class="p">-</span><span class="op">||</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>    <span class="com">// |x| 10 - x</span>
+<span class="k">let</span> big<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>bool<span class="p">&gt;</span> <span class="p">=</span> v <span class="op">&lt;-</span> into_iter<span class="defer">$</span> <span class="op">&lt;-</span> map <span class="op">||</span><span class="p">&gt;</span> <span class="num">1</span><span class="op">||</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>    <span class="com">// |x| x &gt; 1</span></code></pre>
+<ul>
+<li>The opening <code>||</code> is spaced on its left and tight against what follows; the closing <code>||</code> is tight against what precedes it.</li>
+<li>The parameter is <code>x</code>, or <code>y</code>, <code>z</code>, <code>v</code> when the section names <code>x</code>: <code>||* x||</code> is <code>|y| y * x</code>.</li>
+<li>The operators: <code>+ - * / % == != &lt; &gt; &lt;= &gt;= &amp;&amp; &amp; ^ &lt;&lt; &gt;&gt;</code>.</li>
+<li>Parentheses only group, so <code>(+ 1)</code> is not a section; <code>(-1)</code> is <code>-1</code>, and <code>(- 1)</code> is refused, since a unary minus stands against what it negates (0.14).</li>
+<li><code>|| -1</code> is still a closure that takes nothing: its bars are spaced, and no <code>||</code> closes it.</li>
+<li>The inside follows the spacing rule: <code>||+ f a||</code> is <code>|x| x + f(a)</code>; <code>||+f a||</code> is refused.</li>
 </ul>
 <h4 id="closures-with-indented-bodies-as-arguments">Closures with indented bodies as arguments</h4>
 <ul>
@@ -1233,7 +1320,7 @@ last_parent_statement
            <span class="op">&lt;-</span> unwrap_or <span class="str">"World"</span></code></pre>
 <ul>
 <li>The arrow binds tightly, so whitespace around it is dropped in the output while line breaks are kept. This is what allows the vertical chain style.</li>
-<li><code>&lt;-</code> is written with a space on each side, <code>value &lt;- method</code>. Rust lexes <code>&lt;-</code> as one token too, and so writes a comparison with a negative with a space between <code>&lt;</code> and <code>-</code>: <code>x &lt; -1</code>. Written tight, <code>x&lt;-y</code> would be the field <code>x.y</code> — and compile, when <code>x</code> has a field <code>y</code> of the right type — so Harsh refuses <code>&lt;-</code> without its spaces (since 0.5.0).</li>
+<li><code>&lt;-</code> is Rust's <code>.</code>, always: <code>x&lt;-y</code> is the field <code>x.y</code>, never a comparison. Rust lexes <code>&lt;-</code> as one token too, and so writes a comparison with a negative with a space between <code>&lt;</code> and <code>-</code>: <code>x &lt; -1</code>, or <code>x&lt; -1</code>. <code>&lt;-</code> is written spaced on both sides, <code>value &lt;- method</code> — what <code>hrs fmt</code> and <code>hrs-from</code> write — or tight on both, <code>value&lt;-method</code>; lopsided, <code>x&lt;- y</code> or <code>x &lt;-y</code>, it is refused (since 0.12.0; from 0.5.0 every tight form was refused). A tight <code>&lt;-</code> after a call contradicts precedence and is refused: <code>fun &amp;x&lt;-len$</code>.</li>
 <li>A name always follows <code>&lt;-</code> — a field or a method; that is what the arrow means, reaching into a value. A number, a negative or a bracket after it is refused: <code>t &lt;- 3</code> is the tuple item <code>t.3</code>, written with a dot, and <code>x &lt;- -3</code> the comparison <code>x &lt; -3</code> (since 0.5.1).</li>
 </ul>
 <p>The mapping is a plain substitution in both directions, with no context and no exceptions:</p>
@@ -1262,11 +1349,12 @@ params <span class="op">&lt;-</span> name
 <span class="k">self</span> <span class="op">&lt;-</span> field</code></pre>
 <h4 id="chain-forms">Chain forms</h4>
 <ul>
-<li><code>&lt;-</code> always has a space on each side. <code>p&lt;-y</code>, <code>p &lt;-y</code>, <code>p&lt;- y</code> and <code>x&lt;-1</code> are refused, the message naming both readings: a method step is <code>value &lt;- method</code>, a comparison with a negative is <code>value &lt; -x</code>.</li>
+<li><code>&lt;-</code> is spaced on both sides or tight on both. <code>p &lt;-y</code> and <code>p&lt;- y</code> are refused, and so is <code>x&lt;-1</code>, since a name follows <code>&lt;-</code>: a comparison with a negative is <code>value &lt; -x</code>.</li>
 </ul>
 <pre class="code harsh"><code><span class="k">let</span> a <span class="p">=</span> p <span class="op">&lt;-</span> x                         <span class="com">// a field</span>
 <span class="k">let</span> b <span class="p">=</span> v <span class="op">&lt;-</span> len<span class="defer">$</span> <span class="op">&lt;-</span> to_string<span class="defer">$</span>        <span class="com">// two steps</span>
-<span class="k">let</span> c <span class="p">=</span> x <span class="p">&lt;</span> <span class="p">-</span><span class="num">1</span>                         <span class="com">// a comparison with a negative</span></code></pre>
+<span class="k">let</span> c <span class="p">=</span> x <span class="p">&lt;</span> <span class="p">-</span><span class="num">1</span>                         <span class="com">// a comparison with a negative</span>
+<span class="k">let</span> d <span class="p">=</span> p<span class="op">&lt;-</span>x                           <span class="com">// the field, tight</span></code></pre>
 <ul>
 <li>A horizontal chain and a vertical one are the same expression; the vertical form is the continuation rule with <code>&lt;-</code> leading each line.</li>
 </ul>
@@ -1350,11 +1438,8 @@ params <span class="op">&lt;-</span> name
 <p>Nested groups and <code>self</code> work inside a group:</p>
 </li>
 </ul>
-<pre class="code harsh"><code><span class="k">use</span> std<span class="p">.</span>io<span class="p">.</span><span class="p">(</span><span class="k">self</span><span class="p">,</span> <span class="t">Write</span><span class="p">)</span>
-<span class="k">use</span> std<span class="p">.</span>collections<span class="p">.</span><span class="p">(</span>
-        <span class="t">BTreeMap</span><span class="p">,</span>
-        <span class="t">HashSet</span><span class="p">,</span>
-    <span class="p">)</span></code></pre>
+<pre class="code harsh"><code><span class="k">use</span> std<span class="p">.</span>io<span class="p">.</span><span class="p">(</span> <span class="k">self</span><span class="p">,</span> <span class="t">Write</span> <span class="p">)</span>
+<span class="k">use</span> std<span class="p">.</span>collections<span class="p">.</span><span class="p">(</span> <span class="t">BTreeMap</span><span class="p">,</span> <span class="t">HashSet</span><span class="p">,</span> <span class="p">)</span></code></pre>
 <h4 id="structs-and-enums">Structs and enums</h4>
 <p>A declaration's body follows its name with no mark: <code>struct</code> and <code>enum</code> take exactly one name (and its generics, and at most a <code>[where …]</code>), so what stands deeper can only be the body. Fields and variants are one per line; the commas are supplied.</p>
 <pre class="code harsh"><code><span class="attr">#[derive Debug Clone]</span>                        <span class="attr">#[derive(Debug, Clone)]</span>
@@ -1416,17 +1501,19 @@ params <span class="op">&lt;-</span> name
 <p>A literal passed as an argument is isolated like any argument of several tokens -- inline, or with its fields beneath and the <code>)</code> after them -- and a constructor's argument is no exception (since 0.8.2; the bare form, <code>push Card\</code>, is refused with the isolated one named -- it became <code>push(Card) { … }</code>):</p>
 <pre class="code harsh"><code>cards <span class="op">&lt;-</span> push <span class="p">(</span><span class="t">Card</span>\ id <span class="p">=</span> <span class="num">1</span><span class="p">,</span> number <span class="p">=</span> <span class="num">2</span><span class="p">)</span>    cards<span class="p">.</span>push<span class="p">(</span><span class="t">Card</span> <span class="p">{</span> id<span class="p">:</span> <span class="num">1</span><span class="p">,</span> number<span class="p">:</span> <span class="num">2</span> <span class="p">}</span><span class="p">)</span><span class="p">;</span>
 <span class="t">Ok</span> <span class="p">(</span><span class="t">View</span>\ title <span class="p">=</span> t<span class="p">)</span>                         <span class="t">Ok</span><span class="p">(</span><span class="t">View</span> <span class="p">{</span> title<span class="p">:</span> t <span class="p">}</span><span class="p">)</span></code></pre>
-<p>With its fields beneath, the literal's fields stand one unit past its name and its <code>)</code> under its <code>(</code>; when that is too far for the line, the <code>(</code> goes beneath the callee, one unit past it (<code>hrs fmt</code> lays it out so, 0.8.4):</p>
+<p>With its fields beneath, the literal's fields stand one unit past its name and its <code>)</code> ends the last field's line — parens belong to the argument they isolate; when that is too far for the line, the <code>(</code> goes beneath the callee, one unit past it (<code>hrs fmt</code> lays it out so, 0.8.4 and 0.11.0):</p>
 <pre class="code harsh"><code>cards <span class="op">&lt;-</span> push <span class="p">(</span><span class="t">Card</span>\                        cards<span class="p">.</span>push<span class="p">(</span><span class="t">Card</span> <span class="p">{</span>
                    id <span class="p">=</span> <span class="num">2</span>                       id<span class="p">:</span> <span class="num">2</span><span class="p">,</span>
-                   title <span class="p">=</span> t                    title<span class="p">:</span> t<span class="p">,</span>
-              <span class="p">)</span>                             <span class="p">}</span><span class="p">)</span><span class="p">;</span>
+                   title <span class="p">=</span> t<span class="p">)</span>                   title<span class="p">:</span> t<span class="p">,</span>
+                                            <span class="p">}</span><span class="p">)</span><span class="p">;</span>
 
 cards <span class="op">&lt;-</span> very_long_method_called_push        cards<span class="p">.</span>very_long_method_called_push<span class="p">(</span><span class="t">Card</span> <span class="p">{</span>
              <span class="p">(</span><span class="t">Card</span>\                              id<span class="p">:</span> <span class="num">2</span><span class="p">,</span>
                   id <span class="p">=</span> <span class="num">2</span>                         title<span class="p">:</span> t<span class="p">,</span>
-                  title <span class="p">=</span> t                  <span class="p">}</span><span class="p">)</span><span class="p">;</span>
-             <span class="p">)</span></code></pre>
+                  title <span class="p">=</span> t<span class="p">)</span>                 <span class="p">}</span><span class="p">)</span><span class="p">;</span></code></pre>
+<p>A literal with no fields is <code>P\ ()</code>, as an item with no body is <code>struct P\ ()</code>: the <code>\</code> opens the fields and <code>()</code> says there are none. It is a pattern too:</p>
+<pre class="code harsh"><code><span class="k">let</span> e <span class="p">=</span> <span class="t">Empty</span>\ <span class="p">(</span><span class="p">)</span>                           <span class="k">let</span> e <span class="p">=</span> <span class="t">Empty</span> <span class="p">{</span><span class="p">}</span><span class="p">;</span>
+<span class="t">Empty</span>\ <span class="p">(</span><span class="p">)</span> <span class="op">=&gt;</span> <span class="str">"empty"</span>                        <span class="t">Empty</span> <span class="p">{</span><span class="p">}</span> <span class="op">=&gt;</span> <span class="str">"empty"</span><span class="p">,</span></code></pre>
 <p>Because the field list reaches its group's <code>)</code>, a name after the last <code>=</code> field is a shorthand field, never something outside the literal — the transpiler reads no type to decide, so the line says what it means on its own, and rustc says whether the fields fit:</p>
 <pre class="code harsh"><code><span class="k">struct</span> <span class="t">Point</span>                                <span class="k">struct</span> <span class="t">Point</span> <span class="p">{</span>
     x<span class="p">:</span> i32                                      x<span class="p">:</span> i32<span class="p">,</span>
@@ -1494,7 +1581,7 @@ cards <span class="op">&lt;-</span> very_long_method_called_push        cards<sp
 <pre class="code harsh"><code><span class="k">const</span> <span class="t">MAX_DEPTH</span><span class="p">:</span> usize <span class="p">=</span> <span class="num">8</span>
 <span class="k">static</span> <span class="t">GREETING</span><span class="p">:</span> <span class="p">&amp;</span>str <span class="p">=</span> <span class="str">"tokenizing"</span></code></pre>
 <h4 id="type-aliases">Type aliases</h4>
-<pre class="code harsh"><code><span class="k">type</span> <span class="t">Pair</span> <span class="p">=</span> <span class="p">(</span>i32<span class="p">,</span> i32<span class="p">)</span>
+<pre class="code harsh"><code><span class="k">type</span> <span class="t">Pair</span> <span class="p">=</span> <span class="p">(</span> i32<span class="p">,</span> i32 <span class="p">)</span>
 <span class="k">let</span> p<span class="p">:</span> <span class="t">Pair</span> <span class="p">=</span> <span class="p">(</span><span class="num">8</span><span class="p">,</span> <span class="num">9</span><span class="p">)</span></code></pre>
 <ul>
 <li>A <code>type</code> line always terminates with <code>;</code>, like <code>const</code> and <code>static</code>.</li>
@@ -1584,13 +1671,15 @@ show <span class="p">(</span><span class="str">"abc"</span> <span class="op">&lt
 </tbody>
 </table>
 <ul>
-<li>The rule that decides every row: <strong>if it contains an operator, isolate it.</strong> <code>count &amp;w</code> is bitwise-and; <code>count (&amp;w)</code> is a call. <code>render i w *c</code> is a multiplication; <code>render i w (*c)</code> is a call.</li>
+<li>The rule that decides every row: <strong>if it contains an operator, isolate it</strong> -- except a prefix written tight against its atom, which starts an argument: <code>count &amp;w</code> is <code>count(&amp;w)</code>, <code>render i w *c</code> is <code>render(i, w, *c)</code>. Spaced, the operator is binary: <code>count &amp; w</code>, <code>render i w * c</code>.</li>
 </ul>
 <pre class="code harsh"><code><span class="k">let</span> b <span class="p">=</span> two <span class="p">(</span>a <span class="p">+</span> <span class="num">1</span><span class="p">)</span> <span class="p">(</span>one <span class="num">2</span><span class="p">)</span>      →  <span class="k">let</span> b <span class="p">=</span> two<span class="p">(</span>a <span class="p">+</span> <span class="num">1</span><span class="p">,</span> one<span class="p">(</span><span class="num">2</span><span class="p">)</span><span class="p">)</span>
 <span class="k">let</span> e <span class="p">=</span> takes_unit <span class="p">(</span><span class="p">)</span>            →  <span class="k">let</span> e <span class="p">=</span> takes_unit<span class="p">(</span><span class="p">(</span><span class="p">)</span><span class="p">)</span>
-<span class="k">let</span> f <span class="p">=</span> <span class="p">(</span>one<span class="p">)</span> <span class="num">3</span>                  →  <span class="k">let</span> f <span class="p">=</span> <span class="p">(</span>one<span class="p">)</span><span class="p">(</span><span class="num">3</span><span class="p">)</span></code></pre>
+<span class="k">let</span> f <span class="p">=</span> <span class="p">(</span>one<span class="p">)</span> <span class="num">3</span>                  →  <span class="k">let</span> f <span class="p">=</span> one<span class="p">(</span><span class="num">3</span><span class="p">)</span></code></pre>
 <ul>
-<li>A parenthesised group may itself be the <strong>head</strong> of an application: <code>(add 10) 7</code> applies the closure that <code>add 10</code> returns, and <code>(add 10)$</code> applies it to nothing.</li>
+<li>A parenthesised group may itself be the <strong>head</strong> of an application: <code>(add 10) 7</code> applies the closure that <code>add 10</code> returns, and <code>(add 10)$</code> applies it to nothing. A closure is applied the same way, <code>(|x, y| x + y) 4 5</code>, its block form too — <code>(|x|:</code> … <code>) 4</code>, <code>(||:</code> … <code>)$</code> — and <code>hrs-from</code> writes Rust's <code>adder(2)(3)</code> as <code>(adder 2) 3</code>.</li>
+<li><strong>A range is never an atom</strong> (since 0.12.0; from 0.2 to 0.11 a range of atoms was one): by Rust's precedence the range binds last, so a range argument is isolated, <code>take (0..3)</code>, and a range's bound that is not an atom is isolated, at either end: <code>0..(half 6)</code>, <code>&amp;v[(a &lt;- len$)..]</code>, <code>0..(n - 1)</code>. Written tight with a bound that holds a space -- <code>x..half 6</code>, <code>take 0..3</code>, <code>half 6..x</code>, <code>0..n - 1</code> -- the spacing contradicts precedence and the line is refused, naming both forms. Spaced, <code>x .. half 6</code>, the range reads by precedence, <code>x..half(6)</code>.</li>
+<li><strong>Parentheses only group</strong>: <code>(a)</code> is <code>a</code>. An argument that starts with a group and goes on is one atom — the group gives the atom, the suffix is built on it, and only then is anything applied: <code>g (v)[0]</code> is <code>g(v[0])</code>, <code>show (f src).0</code> is <code>show(f(src).0)</code>. A range is not a suffix: <code>g (a)..(b)</code> is refused, <code>g ((a)..(b))</code> passes the range, <code>(g a)..b</code> ranges from what <code>g a</code> returns.</li>
 <li><code>$</code> is the one suffix. It means <em>apply to nothing</em> in a call — <code>main$</code>, <code>String.new$</code>, <code>v &lt;- iter$ &lt;- collect$</code>, <code>m~$</code> — and <em>no parameters</em> in a declaration, <code>fn main$:</code>. The two are the same rule read from either side. It is tight, like <code>!</code>; <code>f $</code> with a space is an error naming <code>f$</code>. Because <code>$</code> carries this meaning, <code>()</code> never has to: <code>f ()</code> passes the unit value, <code>Ok ()</code> is <code>Ok(())</code>, <code>tx &lt;- send ()</code> sends unit, and there is no <code>(())</code>. (A macro transcriber's <code>$a</code> is a prefix, a metavariable, and is an atom there.)</li>
 </ul>
 <h4 id="the-four-uses-of-parentheses">The four uses of parentheses</h4>
@@ -1643,7 +1732,7 @@ show <span class="p">(</span>double <span class="op">&lt;|</span> <span class="n
 s3 <span class="num">5</span> <span class="num">1</span>                     →  s3<span class="p">(</span><span class="num">5</span><span class="p">,</span> <span class="num">1</span><span class="p">)</span>                                        <span class="p">=</span> <span class="p">-</span><span class="num">3</span></code></pre>
 <ul>
 <li><strong>Which parameters are filled</strong> is decided by the side: <code>|&gt;</code> fills the first ones, <code>&lt;|</code> the last ones, and the two together leave a hole in the middle. There is no placeholder token; the hole is what is left.</li>
-<li><strong>Arity</strong> is what tells a call from a partial. Harsh knows it for a <code>fn</code> declared anywhere in the project, whatever declaration form was used, and for a partial bound by <code>let</code>. It does not know it for an imported function, a method, or a closure parameter — those live in Rust's type checker. <strong>Unknown arity: the atoms given are taken as all of them, and it is a plain call</strong>, so <code>text |&gt; String.from</code> and <code>x |&gt; println!</code> work as they read; if the count was wrong, rustc says so. Known arity with too many arguments is a Harsh error naming the function and both counts.</li>
+<li><strong>Arity</strong> is what tells a call from a partial. Harsh knows it for a <code>fn</code> declared anywhere in the project, whatever declaration form was used, and for a partial bound by <code>let</code>. It finds the function as Rust finds the name, walking out from the call one block at a time. In each block, a local value (a <code>let</code> before the call, or a parameter of the function the block belongs to) comes first, then that block's <code>use</code>s (<code>as</code> followed); at the module's level, a function of the line's own module, then the module's globs. So a <code>use</code> in an inner block wins over a <code>let</code> further out, and a <code>use</code> in a function's body hides one of its parameters; leaving the block brings the outer value back. A local value Harsh does not know, unless it is a partial bound by <code>let</code>: then its remaining count is the one that <code>let</code> made, never another <code>let</code> of the same name. An import's leading name is read where the import stands, aliases followed (<code>use math as m</code> then <code>use m.*</code> brings in <code>math</code>'s items). A path is read from the line's module or from <code>crate</code>, <code>self</code>, <code>super</code>, its first name through a <code>use</code> or a glob. A module's own <code>use</code>s count too (since 0.13): a re-export, <code>pub use inner.scale</code> in <code>api</code>, makes <code>api.scale</code> reach <code>inner.scale</code>, by path, through a <code>use</code> or through a glob re-export; and a child's <code>use super.*</code> brings in its parent's private imports with its functions. A glob brings in only what it can see, as in Rust: a private function, or a <code>pub (super)</code> one from outside its parent, never makes a second candidate. A closure's parameter is a local value like a <code>let</code> (since 0.13): <code>|scale| (2 |&gt; scale)</code> calls the parameter. Each Cargo target is a crate of its own (since 0.13): beside <code>src/lib.hrs</code>, <code>main.hrs</code> and every binary under <code>src/bin/</code> has its own functions, and reaches the library's by the crate's name, <code>demo.scale</code> or <code>use demo.scale</code>. What none of these reaches — <code>std.cmp.max</code>, a dependency's function, a function a macro declares — is unknown, whatever the project calls its own functions. Two globs bringing in different functions of the name, both visible, are refused, naming both (since 0.12.1). It does not know it for a method or a function a macro makes — those live in Rust's type checker. <strong>Unknown arity: the atoms given are taken as all of them, and it is a plain call</strong>, so <code>text |&gt; String.from</code> and <code>x |&gt; println!</code> work as they read; if the count was wrong, rustc says so. Known arity with too many arguments is a Harsh error naming the function and both counts.</li>
 <li>A partial is a <strong>value</strong>: bind it, pass it, store it, return it, apply it by juxtaposition like any function. Bound by <code>let</code>, its remaining arity is known, so it composes.</li>
 </ul>
 <pre class="code harsh"><code><span class="k">fn</span> sub <span class="p">(</span>a<span class="p">:</span> i32<span class="p">)</span> <span class="p">(</span>b<span class="p">:</span> i32<span class="p">)</span> <span class="p">(</span>c<span class="p">:</span> i32<span class="p">)</span> <span class="op">-&gt;</span> i32<span class="p">:</span>     <span class="k">fn</span> sub<span class="p">(</span>a<span class="p">:</span> i32<span class="p">,</span> b<span class="p">:</span> i32<span class="p">,</span> c<span class="p">:</span> i32<span class="p">)</span> <span class="op">-&gt;</span> i32 <span class="p">{</span>
@@ -1674,6 +1763,22 @@ f <span class="defer">$</span>                     `<span class="defer">$</span>
 <span class="k">fn</span> f <span class="p">(</span><span class="p">)</span><span class="p">:</span>                `<span class="p">(</span><span class="p">)</span>` is the unit value<span class="p">;</span> a function with no parameters is `<span class="k">fn</span> f<span class="defer">$</span>`</code></pre>
 <ul>
 <li>A prefix <code>$a</code> in a <code>macro_rules~</code> body is Rust's metavariable sigil and is an atom.</li>
+</ul>
+<h4 id="composition">Composition</h4>
+<p><code>f &lt;&lt;| g</code> is f after g, the mathematical <code>f ∘ g</code>: a new function that runs <code>g</code>, then <code>f</code>. <code>g |&gt;&gt; f</code> is the same function in the pipes' order. <code>•</code> (U+2022, the bullet: Option + 8 on a Mac, Alt + 7 on Windows) is the quick way to type <code>&lt;&lt;|</code>, and <code>∘</code> (U+2218, the ring operator) is accepted too, the form a ligature font or an editor may draw for either. The degree sign <code>°</code> is refused, naming <code>∘</code>.</p>
+<pre class="code harsh"><code><span class="k">let</span> h <span class="p">=</span> f <span class="p">&lt;</span><span class="op">&lt;|</span> g                →  <span class="k">move</span> <span class="p">|</span>x<span class="p">|</span> f<span class="p">(</span>g<span class="p">(</span>x<span class="p">)</span><span class="p">)</span>
+<span class="k">let</span> h <span class="p">=</span> g <span class="op">|&gt;</span><span class="p">&gt;</span> f                →  <span class="k">move</span> <span class="p">|</span>x<span class="p">|</span> f<span class="p">(</span>g<span class="p">(</span>x<span class="p">)</span><span class="p">)</span>
+<span class="k">let</span> h <span class="p">=</span> f • g                  →  <span class="k">move</span> <span class="p">|</span>x<span class="p">|</span> f<span class="p">(</span>g<span class="p">(</span>x<span class="p">)</span><span class="p">)</span>
+<span class="k">let</span> h <span class="p">=</span> f ∘ g                  →  <span class="k">move</span> <span class="p">|</span>x<span class="p">|</span> f<span class="p">(</span>g<span class="p">(</span>x<span class="p">)</span><span class="p">)</span>
+<span class="k">let</span> h <span class="p">=</span> f <span class="p">&lt;</span><span class="op">&lt;|</span> g <span class="p">&lt;</span><span class="op">&lt;|</span> <span class="p">(</span><span class="num">5</span> <span class="op">|&gt;</span> add<span class="p">)</span> →  <span class="k">move</span> <span class="p">|</span>x<span class="p">|</span> f<span class="p">(</span>g<span class="p">(</span><span class="p">(</span><span class="k">move</span> <span class="p">|</span>__hrs1<span class="p">|</span> add<span class="p">(</span><span class="num">5</span><span class="p">,</span> __hrs1<span class="p">)</span><span class="p">)</span><span class="p">(</span>x<span class="p">)</span><span class="p">)</span><span class="p">)</span>
+xs <span class="op">&lt;-</span> map <span class="p">(</span>f <span class="p">&lt;</span><span class="op">&lt;|</span> g<span class="p">)</span>            →  xs<span class="p">.</span>map<span class="p">(</span><span class="k">move</span> <span class="p">|</span>x<span class="p">|</span> f<span class="p">(</span>g<span class="p">(</span>x<span class="p">)</span><span class="p">)</span><span class="p">)</span>
+<span class="k">let</span> y <span class="p">=</span> <span class="num">2</span> <span class="op">|&gt;</span> <span class="p">(</span>g <span class="op">|&gt;</span><span class="p">&gt;</span> f<span class="p">)</span>         →  <span class="p">(</span><span class="k">move</span> <span class="p">|</span>x<span class="p">|</span> f<span class="p">(</span>g<span class="p">(</span>x<span class="p">)</span><span class="p">)</span><span class="p">)</span><span class="p">(</span><span class="num">2</span><span class="p">)</span></code></pre>
+<ul>
+<li>Each side is one atom: a partial or any expression is isolated, <code>(5 |&gt; add)</code>.</li>
+<li>A chain reads one way: <code>f &lt;&lt;| g &lt;&lt;| h</code> is <code>f(g(h(x)))</code>; mixing <code>&lt;&lt;|</code> and <code>|&gt;&gt;</code> is refused, isolate one to mix them.</li>
+<li>The pipes cannot compose: <code>f |&gt; g</code> passes <code>f</code> to <code>g</code>, as <code>f |&gt; apply_twice</code> must. Without composition, write the closure: <code>|x| x |&gt; g |&gt; f</code>.</li>
+<li>The parameter is the first of <code>x</code>, <code>y</code>, <code>z</code>, <code>v</code> the composition does not name.</li>
+<li>A macro's brace body is its DSL's own text: <code>&lt;&lt;|</code> there is left as written (a hole's Harsh is composed as anywhere).</li>
 </ul>
 <h4 id="functions-returning-closures">Functions returning closures</h4>
 <p>Written as a function returning a closure, with no special support needed — the ordinary rules apply the result:</p>
@@ -2169,7 +2274,7 @@ a <span class="op">&lt;-</span> map relu        the method beneath f<span class=
 <li>A mismatch is Julia's: <code>DimensionMismatch: arrays could not be broadcast to a common size; got a dimension with lengths 2 and 3</code>.</li>
 </ul>
 <pre class="code harsh"><code><span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="k">let</span> hours <span class="p">=</span> <span class="p">[</span><span class="num">1.0</span><span class="p">,</span> <span class="num">2.0</span><span class="p">,</span> <span class="num">3.0</span><span class="p">,</span> <span class="num">4.0</span><span class="p">]</span>
+    <span class="k">let</span> hours <span class="p">=</span> <span class="p">[</span> <span class="num">1.0</span><span class="p">,</span> <span class="num">2.0</span><span class="p">,</span> <span class="num">3.0</span><span class="p">,</span> <span class="num">4.0</span> <span class="p">]</span>
     <span class="k">let</span> score <span class="p">=</span> v<span class="p">~</span> <span class="p">[</span><span class="num">52.0</span><span class="p">,</span> <span class="num">55.0</span><span class="p">,</span> <span class="num">61.0</span><span class="p">,</span> <span class="num">64.0</span><span class="p">]</span>
     <span class="k">let</span> x <span class="p">=</span> hrs_std<span class="p">.</span><span class="t">Matrix</span><span class="p">.</span>from_rows <span class="p">(</span>list<span class="p">~</span> <span class="p">(</span><span class="mac">vec!</span> <span class="num">1.0</span> h<span class="p">)</span> <span class="k">for</span> h <span class="k">in</span> hours<span class="p">)</span>
     <span class="k">let</span> beta <span class="p">=</span> x <span class="op">&lt;-</span> solve <span class="p">(</span><span class="p">&amp;</span>score<span class="p">)</span>

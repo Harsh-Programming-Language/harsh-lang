@@ -90,8 +90,7 @@ fn main$:
     cards <- push (Card\ id = 2, title = String.from "Review")
     cards <- push (Card\
                        id = 3
-                       title = String.from "Publish"
-                  )
+                       title = String.from "Publish")
     let spare = Some (Card\ id = 4, title = String.from "Spare")
     match first (&cards)\
         Ok card => println! "first: {} {}" (card <- id) (card <- title)
@@ -309,11 +308,11 @@ The area of the rectangle is 1500 square pixels.
 It works, and `area` takes two parameters that are related — they are one rectangle's width and height — without saying so. Group them in a tuple:
 
 ```rust harsh
-fn area dimensions: (u32, u32) -> u32:
+fn area dimensions: ( u32, u32 ) -> u32:
     dimensions.0 * dimensions.1
 
 fn main$:
-    let rect1 = (30, 50)
+    let rect1 = ( 30, 50 )
     println!
         "The area of the rectangle is {} square pixels."
         (area rect1)

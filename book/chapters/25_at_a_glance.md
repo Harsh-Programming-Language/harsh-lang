@@ -45,7 +45,10 @@ fn main$:                            // applied to nothing: `$`
         Size\
             w = 3.0
             h = 4.0
-    let shapes = [Shape.Empty, (Shape.Circle 1.0), (Shape.Rect\ w = 2.0, h = 3.0)]
+    let shapes =
+        [ Shape.Empty,
+          (Shape.Circle 1.0),
+          (Shape.Rect\ w = 2.0, h = 3.0) ]
 
     let total: f64 =                 // a chain of three or more links: vertical
         shapes <- iter$
@@ -59,7 +62,7 @@ fn main$:                            // applied to nothing: `$`
 
     let kind = if n > 4: "big" else: "small"     // inline blocks
     let mut counts = HashMap.new$
-    for w in ["a", "b", "a"]:
+    for w in [ "a", "b", "a" ]:
         *counts <- entry w <- or_insert 0 += 1
 
     let z = do:                      // a bare block as a value

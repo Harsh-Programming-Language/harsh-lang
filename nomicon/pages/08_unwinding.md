@@ -59,7 +59,7 @@ so the next `lock` returns an error. The data is still reachable, for code
 that knows how to check it.
 
 ```rust harsh
-use std.sync.( Arc, Mutex)
+use std.sync.( Arc, Mutex )
 use std.thread
 
 fn main$:
@@ -67,11 +67,10 @@ fn main$:
     let data = Arc.new (Mutex.new (vec! 1 2 3))
     let d = data <- clone$
     let _ =
-        thread.spawn (
-            move ||:
-                let mut v = d <- lock$ <- unwrap$
-                v <- push 4
-                panic! "the holder panicked"
+        thread.spawn (move ||:
+                               let mut v = d <- lock$ <- unwrap$
+                               v <- push 4
+                               panic! "the holder panicked"
         ) <- join$
     println! "poisoned: {}" (data <- is_poisoned$)
     let result = data <- lock$

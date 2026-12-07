@@ -25,7 +25,7 @@ fn main$:
     println! "{}" (greet "Ben")
     println! "{}" (greet2 "Ben" 40)
     println! "{}" (nothing$)
-    println! "{}" (total (&[1, 2, 3]) (&[10, 20]))
+    println! "{}" (total (&[ 1, 2, 3 ]) (&[ 10, 20 ]))
     println! "{}" (apply (| n | n + 1) 41)
     println! "{}" (commas 2 3)
     println! "{}" (generic "vals" (vec! 1 2))

@@ -119,7 +119,7 @@ pub fn prepare(src: &str) -> Result<(String, Vec<Registration>), Error> {
             let kind = if head_name == MARK { Kind::Function } else { Kind::Attribute };
             (kind, None)
         } else {
-            let (derive, helpers) = derive_args(&toks[head + 2..close]).ok_or_else(|| Error {
+            let (derive, helpers) = derive_args(&toks[(head + 2)..close]).ok_or_else(|| Error {
                 span: at,
                 msg: "`#[proc_macro_derive~ Name]` names its derive, and may declare the helper attributes it reads: \
                       `#[proc_macro_derive~ Name (attributes helper other)]`"
@@ -374,49 +374,33 @@ pub struct Meta {
     pub proc_macros: Vec<String>,
 }
 
-/// Read `[package.metadata.harsh]` from a manifest's text. Lines are scanned
-/// as `driver::check_hrs_std` does -- no TOML crate. The table holds two keys
-/// and nothing else, so a typo is an error, not a silently ignored line.
+/// Read `[package.metadata.harsh]` from a manifest's text, as TOML (0.14;
+/// it was scanned line by line). The table holds two keys and nothing else,
+/// so a typo is an error, not a silently ignored line.
 pub fn read_meta(manifest: &str) -> Result<Meta, String> {
     let mut meta = Meta::default();
-    let mut inside = false;
-    let mut pending: Option<String> = None;
-    for raw in manifest.lines() {
-        let line = raw.split('#').next().unwrap_or("").trim();
-        if let Some(acc) = pending.as_mut() {
-            acc.push(' ');
-            acc.push_str(line);
-            if line.contains(']') {
-                let text = pending.take().unwrap();
-                meta.proc_macros = string_array(&text)?;
-            }
-            continue;
-        }
-        if line.starts_with('[') {
-            inside = line == "[package.metadata.harsh]";
-            continue;
-        }
-        if !inside || line.is_empty() {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            return Err(format!("[package.metadata.harsh]: `{line}` is not `key = value`"));
-        };
-        let value = value.trim();
-        match key.trim() {
+    let doc = crate::manifest::parse(manifest)?;
+    let Some(harsh) = doc.get("package").and_then(|p| p.get("metadata")).and_then(|m| m.get("harsh")) else {
+        return Ok(meta);
+    };
+    let Some(table) = harsh.as_table_like() else {
+        return Err("[package.metadata.harsh] is a table".into());
+    };
+    for (key, item) in table.iter() {
+        match key {
             "proc-macro" => {
-                meta.proc_macro = match value {
-                    "true" => true,
-                    "false" => false,
-                    _ => return Err(format!("[package.metadata.harsh]: `proc-macro` is `true` or `false`, not `{value}`")),
-                };
+                meta.proc_macro = item.as_bool().ok_or_else(|| {
+                    format!("[package.metadata.harsh]: `proc-macro` is `true` or `false`, not `{}`", crate::manifest::value_text(item))
+                })?;
             }
             "proc-macros" => {
-                if value.contains(']') {
-                    meta.proc_macros = string_array(value)?;
-                } else {
-                    pending = Some(value.to_string());
-                }
+                let list = item.as_array().ok_or_else(|| {
+                    format!("[package.metadata.harsh]: `proc-macros` is a list of paths, `[\"../macros\"]`, not `{}`", crate::manifest::value_text(item))
+                })?;
+                meta.proc_macros = list
+                    .iter()
+                    .map(|v| v.as_str().map(String::from).ok_or_else(|| format!("[package.metadata.harsh]: `{}` in `proc-macros` is not a quoted path", v.to_string().trim())))
+                    .collect::<Result<_, _>>()?;
             }
             other => {
                 return Err(format!(
@@ -426,31 +410,9 @@ pub fn read_meta(manifest: &str) -> Result<Meta, String> {
             }
         }
     }
-    if pending.is_some() {
-        return Err("[package.metadata.harsh]: `proc-macros = [` is never closed".into());
-    }
     Ok(meta)
 }
 
-/// `["a", "b"]` -> `a`, `b`.
-fn string_array(text: &str) -> Result<Vec<String>, String> {
-    let inner = text
-        .trim()
-        .strip_prefix('[')
-        .and_then(|t| t.trim_end().strip_suffix(']'))
-        .ok_or_else(|| format!("[package.metadata.harsh]: `proc-macros` is a list of paths, `[\"../macros\"]`, not `{}`", text.trim()))?;
-    inner
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            s.strip_prefix('"')
-                .and_then(|s| s.strip_suffix('"'))
-                .map(str::to_string)
-                .ok_or_else(|| format!("[package.metadata.harsh]: `{s}` in `proc-macros` is not a quoted path"))
-        })
-        .collect()
-}
 
 /// `[package] name`, as cargo names the library: hyphens become underscores.
 pub fn crate_name(manifest: &str) -> Option<String> {
@@ -459,42 +421,25 @@ pub fn crate_name(manifest: &str) -> Option<String> {
 
 /// `[package] name`, as written.
 pub fn package_name(manifest: &str) -> Option<String> {
-    let mut inside = false;
-    for raw in manifest.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            inside = line == "[package]";
-            continue;
-        }
-        if inside {
-            if let Some((k, v)) = line.split_once('=') {
-                if k.trim() == "name" {
-                    return Some(v.trim().trim_matches('"').to_string());
-                }
-            }
-        }
-    }
-    None
+    crate::manifest::string_at(&crate::manifest::parse(manifest).ok()?, "package", "name")
 }
 
 /// The `hrs_proc_macro = …` dependency line of a macro crate, for the runner
 /// to depend on the very same crate (one `TokenStream` type). A `path` in it
 /// is relative to that crate, so it is made absolute from `root`.
 pub fn runtime_dependency(manifest: &str, root: &std::path::Path) -> Option<String> {
-    let line = manifest
-        .lines()
-        .map(str::trim)
-        .find(|l| l.starts_with("hrs_proc_macro") && l["hrs_proc_macro".len()..].trim_start().starts_with('='))?;
-    let Some(at) = line.find("path") else {
-        return Some(line.to_string());
-    };
-    let rest = &line[at..];
-    let open = rest.find('"')? + 1;
-    let close = open + rest[open..].find('"')?;
-    let rel = &rest[open..close];
-    let abs = root.join(rel);
-    let abs = abs.canonicalize().unwrap_or(abs);
-    Some(format!("{}{}{}", &line[..at + open], abs.display(), &rest[close..]))
+    let doc = crate::manifest::parse(manifest).ok()?;
+    let item = crate::manifest::dependency_tables(&doc).into_iter().find_map(|(_, t)| t.get("hrs_proc_macro").cloned())?;
+    let mut value: crate::manifest::Value = crate::manifest::value_text(&item).parse().ok()?;
+    if let Some(t) = value.as_inline_table_mut() {
+        if let Some(rel) = t.get("path").and_then(|v| v.as_str()).map(String::from) {
+            let abs = root.join(&rel);
+            let abs = abs.canonicalize().unwrap_or(abs);
+            t.insert("path", crate::manifest::Value::from(abs.display().to_string()));
+            t.fmt();
+        }
+    }
+    Some(format!("hrs_proc_macro = {}", value.decorated("", "")))
 }
 
 // ---------------------------------------------------------------------------
@@ -600,12 +545,12 @@ pub fn runner_error(stderr: &str) -> String {
         let head = lines[k];
         // Rust before 1.73: `panicked at 'MESSAGE', file:line:col`.
         if let Some(q) = head.find("panicked at '") {
-            let rest = &head[q + "panicked at '".len()..];
+            let rest = &head[(q + "panicked at '".len())..];
             let msg = rest.rfind("', ").map_or(rest, |e| &rest[..e]);
             return format!("panicked: {msg}");
         }
         // Since 1.73: `panicked at file:line:col:` and the message beneath.
-        let msg = lines[k + 1..].join("\n");
+        let msg = lines[(k + 1)..].join("\n");
         return format!("panicked: {}", msg.trim());
     }
     let all = lines.join("\n");
@@ -673,9 +618,12 @@ mod meta_tests {
     #[test]
     fn refuses_what_it_does_not_know() {
         assert!(read_meta("[package.metadata.harsh]\nproc_macro = true\n").unwrap_err().contains("unknown key `proc_macro`"));
-        assert!(read_meta("[package.metadata.harsh]\nproc-macro = yes\n").unwrap_err().contains("`true` or `false`"));
-        assert!(read_meta("[package.metadata.harsh]\nproc-macros = \"../a\"\n").unwrap_err().contains("never closed"));
-        assert!(read_meta("[package.metadata.harsh]\nproc-macros = [../a]\n").unwrap_err().contains("not a quoted path"));
+        assert!(read_meta("[package.metadata.harsh]\nproc-macro = \"yes\"\n").unwrap_err().contains("`true` or `false`"));
+        assert!(read_meta("[package.metadata.harsh]\nproc-macros = \"../a\"\n").unwrap_err().contains("a list of paths"));
+        assert!(read_meta("[package.metadata.harsh]\nproc-macros = [1]\n").unwrap_err().contains("not a quoted path"));
+        // Not TOML at all (0.14, read as TOML): the parser's message, by line.
+        assert!(read_meta("[package.metadata.harsh]\nproc-macro = yes\n").unwrap_err().contains("line 2"));
+        assert!(read_meta("[package.metadata.harsh]\nproc-macros = [../a]\n").unwrap_err().contains("line 2"));
     }
 
     #[test]

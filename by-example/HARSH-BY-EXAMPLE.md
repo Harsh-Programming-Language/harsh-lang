@@ -240,11 +240,11 @@ fn transpose (m: Matrix) -> Matrix:
 
 fn main$:
     // A tuple value: one construct, commas inside.
-    let pair = (1, "one")
+    let pair = ( 1, "one" )
     println! "{:?}" pair
 
     // Taking it apart binds both halves.
-    let (n, name) = pair
+    let ( n, name ) = pair
     println! "{n} is {name}"
 
     // Constructing juxtaposes, as every application does.
@@ -277,7 +277,7 @@ and reaching a field by number is `m.0`, with a dot, as for any tuple.
 ```rust harsh
 fn main$:
     // An array: fixed length, all one type.
-    let xs: [i32; 5] = [1, 2, 3, 4, 5]
+    let xs: [i32; 5] = [ 1, 2, 3, 4, 5 ]
 
     // `[value; count]` fills it.
     let zeros = [0; 3]
@@ -316,7 +316,7 @@ returning something wrong:
 
 ```rust harsh
 fn main$:
-    let xs = [1, 2, 3]
+    let xs = [ 1, 2, 3 ]
     let n = 5
     println! "reaching for element {n}"
     println! "{}" xs[n]
@@ -324,7 +324,7 @@ fn main$:
 
 ```text
 reaching for element 5
-thread 'main' (22636) panicked at out_of_range.hrs:6:20:
+thread 'main' (15000) panicked at out_of_range.hrs:6:20:
 ```
 
 
@@ -418,12 +418,10 @@ fn describe (e: Event) -> String:
 
 fn main$:
     let events =
-        [
-            Event.PageLoad,
-            Event.Click 20 80,
-            Event.KeyPress 'q',
-            Event.Paste\ text = String.from "hi", at = 3,
-        ]
+        [ Event.PageLoad,
+          Event.Click 20 80,
+          Event.KeyPress 'q',
+          (Event.Paste\ text = String.from "hi", at = 3), ]
     for e in events:
         println! "{}" (describe e)
 ```
@@ -679,16 +677,16 @@ fn describe (n: i32) -> String:
         other => format! "{other}, which is a lot"
 
 fn main$:
-    for n in [0, 2, 5, -1, 40]:
+    for n in [ 0, 2, 5, -1, 40 ]:
         println! "{}" (describe n)
 
     // Destructuring in a match arm.
-    let point = (3, 0)
+    let point = ( 3, 0 )
     let where_ =
         match point\
-            (0, 0) => "the origin"
-            (_, 0) => "the x axis"
-            (0, _) => "the y axis"
+            ( 0, 0 ) => "the origin"
+            ( _, 0 ) => "the x axis"
+            ( 0, _ ) => "the y axis"
             _ => "somewhere else"
     println! "{where_}"
 ```
@@ -781,7 +779,7 @@ fn main$:
 
     // The last expression is the value; `return` is for leaving early.
     // `-3` is isolated: without the parens, `abs - 3` is a subtraction.
-    println! "{}" (abs (-3))
+    println! "{}" (abs -3)
 
 fn abs n: i32 -> i32:
     if n < 0:
@@ -804,9 +802,9 @@ it would be a second spelling of the same thing.
 to nothing.
 
 Calling juxtaposes: `add 1 2`. An argument that is not one atom is isolated:
-`(greeting$)`, `(abs (-3))`. That last one is the case to remember — without
-its parentheses, `abs -3` reads as a subtraction, because that is what it
-looks like.
+`(greeting$)`, `(add 1 2)`. A prefix written tight against its atom, with a
+space before it, is one argument: `abs -3` is `abs(-3)`, and `f &x`, `f *p`,
+`f !ok` the same. Spaced, the operator is binary: `abs - 3` subtracts.
 
 ## 6.2 Methods
 
@@ -992,7 +990,68 @@ right, and both together leave a hole in the middle: `"Dr. " |> label <| "."`
 is a function of the name alone. There is no placeholder; the hole is what is
 left. Chapter 14 of the Book has the whole story.
 
-## 7.3 Macros
+### Composition
+
+```rust harsh
+fn trim (s: &str) -> String:
+    s <- trim$ <- to_string$
+
+fn shout (s: String) -> String:
+    s <- to_uppercase$
+
+fn exclaim (s: String) -> String:
+    format! "{s}!"
+
+fn main$:
+    // f <<| g is "f after g": g runs first, as in mathematics.
+    let loud = exclaim <<| shout <<| trim
+    // g |>> f is the same function in the pipes' order.
+    let loud2 = trim |>> shout |>> exclaim
+    // • (Option-8 on a Mac) is <<| too; so is ∘, where it can be typed.
+    let loud3 = exclaim • shout • trim
+    let words = vec! "  hi " " ho"
+    let all: Vec<String> =
+        words <- into_iter$
+              <- map (exclaim <<| shout <<| trim)
+              <- collect$
+    println! "{} {} {} {:?}" (loud "  hey ") (loud2 "yo") (loud3 " ok") all
+```
+
+```text
+HEY! YO! OK! ["HI!", "HO!"]
+```
+
+`f <<| g` is f after g, the mathematical `f ∘ g`; `g |>> f` is the same
+function in the pipes' order. `•` (Option-8 on a Mac) and `∘` (U+2218) are
+`<<|` too.
+A pipe passes a value; composition makes the function before any value
+exists.
+
+## 7.3 Operator sections
+
+```rust harsh
+fn main$:
+    let v: Vec<i32> = vec! 1 2 3
+    // An operator and one operand between bars: `|x| x * 2`.
+    let doubled: Vec<i32> = v <- iter$ <- map ||* 2|| <- collect$
+    // The operand first: `|x| 10 - x`.
+    let from_ten: Vec<i32> = v <- iter$ <- map ||10 -|| <- collect$
+    // A comparison: `|x| x > 1`.
+    let big: Vec<bool> = v <- into_iter$ <- map ||> 1|| <- collect$
+    println! "{doubled:?} {from_ten:?} {big:?}"
+```
+
+```text
+[2, 4, 6] [9, 8, 7] [false, true, true]
+```
+
+A closure that applies one operator is written as the operator and one
+operand between bars: `||* 2||` is `|x| x * 2`, `||10 -||` is `|x| 10 - x`.
+The bars are tight against what they hold; `|| -1` is still a closure that
+takes nothing. Parentheses only group, so `(-1)` is `-1`, never a section;
+`(- 1)` is refused, since a unary minus stands against what it negates.
+
+## 7.4 Macros
 
 Harsh's macros are organised by who wrote them: in Harsh or in Rust -- the
 mark says so, `name~` or `name!` -- and yours or imported from a library.
@@ -1014,7 +1073,7 @@ macro_rules~ greet
 
 // A repetition takes `*`, `+` or `?`, exactly as Rust's does.
 macro_rules~ list_of
-    ($( ($x:expr) )*) => do: [$( $x ),*]
+    ($( ($x:expr) )*) => do: [ $( $x ), * ]
 
 fn main$:
     greet~ "world"
@@ -1147,7 +1206,7 @@ maud = "0.27"
 ```
 
 ```rust harsh
-use maud.(html, Markup)
+use maud.( html, Markup )
 
 fn page (title: &str) (items: &[&str]) -> Markup:
     html! {
@@ -1165,7 +1224,7 @@ fn page (title: &str) (items: &[&str]) -> Markup:
     }
 
 fn main$:
-    println! "{}" (page "Fruit" (&["apple", "pear"]) <- into_string$)
+    println! "{}" (page "Fruit" (&[ "apple", "pear" ]) <- into_string$)
 ```
 
 ```text
@@ -1178,8 +1237,13 @@ Application binds tighter than anything but an atom: `add 1 2 * 10` adds,
 then multiplies. The chain `<-` comes next, then `?` and the prefix operators
 — so `!v <- is_empty$` is "not empty", and `(*r) <- len$` dereferences `r`
 before calling. Rust's operators follow in Rust's order, then the pipes. A
-negative or dereferenced argument is parenthesised: `f (-1)`, `f (*x)`. The
-full table is the Book's appendix *Precedence*.
+prefix tight against its atom starts an argument: `f -1`, `f *x`, `f &v`.
+The spacing must agree with the precedence: a tight operator whose operand
+holds a space is refused -- `0..n - 1` is written `0..(n - 1)` or `0..n-1`,
+`f a<b` is written `f (a<b)` or `f a < b`, and a range argument is isolated,
+`take (0..3)`. An operator is tight on both sides or spaced on both: `x+ 1`
+is refused. Parentheses are always
+allowed, to show the intent. The full table is the Book's section 2.8.
 
 ```rust harsh
 struct Switch<'a>
@@ -1195,8 +1259,10 @@ fn main$:
     let v = vec! 3 1 2
     // Application first: `add 1 2`, then `* 10`.
     println! "{}" (add 1 2 * 10)
-    // A negative argument is parenthesised.
-    println! "{}" (double (-4))
+    // A negative argument: the minus tight against its number.
+    println! "{}" (double -4)
+    // A range binds last: before a chain it is isolated.
+    println! "{}" ((0..4) <- sum.<i32>$ + double 1)
     // A chain before an operator: the length, plus one.
     println! "{}" (v <- len$ + 1)
     // A prefix operator takes the whole chain: not (v is empty).
@@ -1226,6 +1292,7 @@ fn main$:
 ```text
 30
 -8
+8
 4
 true
 9
@@ -1356,7 +1423,7 @@ argument is isolated — `length (&greeting)`, `shout (&mut greeting)`.
 // A slice borrows a run of something rather than the whole of it.
 fn first_word (s: &str) -> &str:
     let bytes = s <- as_bytes$
-    for (i, &b) in bytes <- iter$ <- enumerate$:
+    for ( i, &b ) in bytes <- iter$ <- enumerate$:
         if b == b' ':
             return &s[0..i]
     s
@@ -1365,7 +1432,7 @@ fn main$:
     let sentence = String.from "hello wide world"
     println! "{}" (first_word (&sentence))
 
-    let numbers = [1, 2, 3, 4, 5]
+    let numbers = [ 1, 2, 3, 4, 5 ]
     let middle = &numbers[1..4]
     println! "{:?} {}" middle (middle <- len$)
 ```
@@ -1403,8 +1470,8 @@ impl<T: std.fmt.Display> Pair<T>
         println! "({}, {})" (self <- left) (self <- right)
 
 fn main$:
-    println! "{}" (largest (&[1, 7, 3]))
-    println! "{}" (largest (&[1.5, 0.2]))
+    println! "{}" (largest (&[ 1, 7, 3 ]))
+    println! "{}" (largest (&[ 1.5, 0.2 ]))
 
     let p = Pair\ left = "a", right = "b"
     p <- show$
@@ -1429,8 +1496,8 @@ fn describe_all<T> (items: &[T]) -> String
     format! "{:?}" (items <- to_vec$)
 
 fn main$:
-    println! "{}" (describe_all (&[1, 2, 3]))
-    println! "{}" (describe_all (&["a", "b"]))
+    println! "{}" (describe_all (&[ 1, 2, 3 ]))
+    println! "{}" (describe_all (&[ "a", "b" ]))
 ```
 
 ```text
@@ -1474,7 +1541,7 @@ fn greet_all (who: &[&dyn Greet]):
 
 fn main$:
     let d = Dog\ called = String.from "Rex"
-    greet_all (&[&Cat, &d])
+    greet_all (&[ &Cat, &d ])
 ```
 
 ```text
@@ -1504,7 +1571,9 @@ impl Add for Point
     type Output = Point
 
     fn add (self) (other: Point) -> Point:
-        Point\ x = (self <- x) + (other <- x), y = (self <- y) + (other <- y)
+        Point\
+            x = (self <- x) + (other <- x)
+            y = (self <- y) + (other <- y)
 
 fn main$:
     let a = Point\ x = 1, y = 2
@@ -1539,11 +1608,11 @@ fn first_even (xs: &[i32]) -> Option<i32>:
     None
 
 fn main$:
-    println! "{:?}" (first_even (&[1, 3, 4]))
-    println! "{:?}" (first_even (&[1, 3]))
+    println! "{:?}" (first_even (&[ 1, 3, 4 ]))
+    println! "{:?}" (first_even (&[ 1, 3 ]))
 
     // Reading what is inside, safely.
-    match first_even (&[5, 6])\
+    match first_even (&[ 5, 6 ])\
         Some n => println! "found {n}"
         None => println! "found nothing"
 
@@ -1551,8 +1620,8 @@ fn main$:
     println! "{}" (first_even (&[1]) <- unwrap_or 0)
 
     // `?` on an Option leaves the function early when it is None.
-    println! "{:?}" (doubled_first (&[4, 5]))
-    println! "{:?}" (doubled_first (&[1, 5]))
+    println! "{:?}" (doubled_first (&[ 4, 5 ]))
+    println! "{:?}" (doubled_first (&[ 1, 5 ]))
 
 fn doubled_first (xs: &[i32]) -> Option<i32>:
     let n = first_even xs?
@@ -1588,7 +1657,7 @@ fn parse_age (text: &str) -> Result<u32, String>:
     Ok n
 
 fn main$:
-    for text in ["31", " 7 ", "abc", "900"]:
+    for text in [ "31", " 7 ", "abc", "900" ]:
         match parse_age text\
             Ok n => println! "age {n}"
             Err why => println! "rejected: {why}"
@@ -1626,7 +1695,8 @@ impl fmt.Display for ConfigError
     fn fmt (&self) (f: &mut fmt.Formatter) -> fmt.Result:
         match self\
             ConfigError.Missing key => write! f "{key} is missing"
-            ConfigError.Bad\ key, value => write! f "{key} cannot be {value}"
+            ConfigError.Bad\ key, value =>
+                write! f "{key} cannot be {value}"
 
 // An impl with no items of its own keeps Rust's braces: there is no body
 // to put beneath it.
@@ -1636,10 +1706,12 @@ fn port (raw: Option<&str>) -> Result<u16, ConfigError>:
     let Some text = raw else:
         return Err (ConfigError.Missing (String.from "port"))
     text <- parse$ <- map_err |_|:
-        ConfigError.Bad\ key = String.from "port", value = String.from text
+        ConfigError.Bad\
+            key = String.from "port"
+            value = String.from text
 
 fn main$:
-    for raw in [Some "8080", Some "wat", None]:
+    for raw in [ Some "8080", Some "wat", None ]:
         match port raw\
             Ok n => println! "port {n}"
             Err e => println! "error: {e}"
@@ -1865,7 +1937,7 @@ fn main$:
     println! "the thread counted {total}"
 
     // A channel carries values between threads.
-    let (tx, rx) = mpsc.channel$
+    let ( tx, rx ) = mpsc.channel$
     for id in 0..3:
         let tx = tx <- clone$
         // Bound to `_`: the block's last expression is its value, and here
@@ -2030,7 +2102,7 @@ fn main$:
     println! "{:?}" odd_big
 
     // Several `for`s nest, and an inner condition sees the outer name.
-    let pairs: Vec<(i32, i32)> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
+    let pairs: Vec<( i32, i32 )> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
     println! "{:?}" pairs
 ```
 
@@ -2061,7 +2133,7 @@ fn main$:
     println! "{picked:?}"
 
     // A condition sees every name bound so far: `y > x` uses both.
-    let rising: Vec<(i32, i32)> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
+    let rising: Vec<( i32, i32 )> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
     println! "{rising:?}"
 ```
 
@@ -2386,7 +2458,7 @@ hrs_std = "0.1"
 ```
 
 ```rust harsh
-use hrs_std.(UniformScaling, I)
+use hrs_std.( UniformScaling, I )
 
 fn main$:
     let a = m~ [1 2; 3 4]
@@ -2503,10 +2575,11 @@ fn main$:
     let x = a <- solve (&b)
     println! "x = {:.1} {:.1}" x[0] x[1]
     // Not sure: the caller decides what a failure means.
-    for m in [&a, &flat]:
+    for m in [ &a, &flat ]:
         match m <- try_solve (&b)\
             Ok x => println! "solved: {:.1} {:.1}" x[0] x[1]
-            Err LinAlgError.Singular => println! "no single solution: the matrix is singular"
+            Err LinAlgError.Singular =>
+                println! "no single solution: the matrix is singular"
             Err e => println! "{e}"
     let short = v~ [1.0, 2.0, 3.0]
     if let Err e = a <- try_solve (&short):
@@ -2533,7 +2606,7 @@ use hrs_std.Matrix
 
 fn main$:
     // Hours studied, and the score each student got.
-    let hours = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let hours = [ 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 ]
     let score = v~ [52.0, 55.0, 61.0, 64.0, 70.0, 73.0]
 
     // The design matrix, one row per student: a 1 for the intercept,
@@ -2550,30 +2623,9 @@ fn main$:
 ```
 
 ```text
-warning[unused_parens]: unnecessary parentheses around closure body
-  --> /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:10:38
-   |
-10 |     let x = Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
-   |                                      ^
-12 |     // Julia's `β = X \ y`: for a tall matrix, the least-squares fit.
-   |         ^
-   = note: in the expansion of `hrs_std.g~` called at /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:12:56
-12 |     // Julia's `β = X \ y`: for a tall matrix, the least-squares fit.
-   = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
-   = help: remove these parentheses (hrs 10:38)
-
-warning[unused_parens]: unnecessary parentheses around closure body
-  --> /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:10:37
-   |
-10 |     let x = Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
-   |                                     ^
-   |                                                ^
-   = help: remove these parentheses (hrs 10:37)
-
 score = 47.20 + 4.37 × hours
 residual 1.76
 7 hours: 77.8
-hrs: 0 error(s), 2 warning(s)
 ```
 
 With more rows than columns, `solve` returns the least-squares fit, as Julia's

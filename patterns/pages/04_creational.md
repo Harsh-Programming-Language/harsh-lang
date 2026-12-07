@@ -16,7 +16,7 @@ makes the value. Rust has no named or default arguments; this is its answer.
 pub struct Request
     url: String
     method: String
-    headers: Vec<(String, String)>
+    headers: Vec<( String, String )>
     body: Option<String>
 
 pub struct RequestBuilder
@@ -39,7 +39,7 @@ impl RequestBuilder
     pub fn header (mut self) (k: &str) (v: &str) -> Self:
         self <- request
              <- headers
-             <- push (k <- to_string$, v <- to_string$)
+             <- push ( k <- to_string$, v <- to_string$ )
         self
 
     pub fn body (mut self) (b: &str) -> Self:

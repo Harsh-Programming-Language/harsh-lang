@@ -21,8 +21,8 @@ impl<T: std.fmt.Display> Pair<T>
         println! "({}, {})" (self <- left) (self <- right)
 
 fn main$:
-    println! "{}" (largest (&[1, 7, 3]))
-    println! "{}" (largest (&[1.5, 0.2]))
+    println! "{}" (largest (&[ 1, 7, 3 ]))
+    println! "{}" (largest (&[ 1.5, 0.2 ]))
 
     let p = Pair\ left = "a", right = "b"
     p <- show$
@@ -47,8 +47,8 @@ fn describe_all<T> (items: &[T]) -> String
     format! "{:?}" (items <- to_vec$)
 
 fn main$:
-    println! "{}" (describe_all (&[1, 2, 3]))
-    println! "{}" (describe_all (&["a", "b"]))
+    println! "{}" (describe_all (&[ 1, 2, 3 ]))
+    println! "{}" (describe_all (&[ "a", "b" ]))
 ```
 
 ```text
@@ -92,7 +92,7 @@ fn greet_all (who: &[&dyn Greet]):
 
 fn main$:
     let d = Dog\ called = String.from "Rex"
-    greet_all (&[&Cat, &d])
+    greet_all (&[ &Cat, &d ])
 ```
 
 ```text
@@ -122,7 +122,9 @@ impl Add for Point
     type Output = Point
 
     fn add (self) (other: Point) -> Point:
-        Point\ x = (self <- x) + (other <- x), y = (self <- y) + (other <- y)
+        Point\
+            x = (self <- x) + (other <- x)
+            y = (self <- y) + (other <- y)
 
 fn main$:
     let a = Point\ x = 1, y = 2

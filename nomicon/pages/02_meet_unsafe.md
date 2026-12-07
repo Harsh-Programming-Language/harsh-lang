@@ -31,7 +31,7 @@ unsafe fn first_unchecked (xs: &[i32]) -> i32:
     *xs <- get_unchecked 0
 
 fn main$:
-    let xs = [10, 20, 30]
+    let xs = [ 10, 20, 30 ]
     println! "{:?} {:?}" (get (&xs) 1) (get (&xs) 9)
     // We promise: `xs` is not empty.
     println! "{}" (unsafe: first_unchecked (&xs))

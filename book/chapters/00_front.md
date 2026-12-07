@@ -27,9 +27,13 @@ I would like to go
 
 The second is already in the first — the indentation was there all along; the braces and parentheses only repeat it, in a form the eye has to skip past. That is sometimes hard to see, and because of it some very simple concepts become harder to learn than they are. Harsh weeds out the braces to let Rust shine.
 
-Early in the work, Claude asked the author to justify removing braces from Rust at all. After a long enough exchange it put the answer in one line, and the line stayed:
+Early in the work, Claude asked me to justify removing braces from Rust at all. After a long enough exchange it put the answer in one line:
 
 > *Braces are for the compiler; indentation is for humans.* — Claude
+
+The first stable version of the syntax took three months of sleepless nights to build: sixteen to eighteen hours a day in the first month, ten to twelve in the next two. Long sessions of bug fixing and refactoring followed.
+
+About six months into the project, I added ChatGPT to it as a third-party reviewer. That finally gave me the assurance I needed to release the first release candidate!
 
 **Rust without braces.**
 **Rust with pipes, partial application, comprehensions and linear algebra.**

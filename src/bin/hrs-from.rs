@@ -18,9 +18,15 @@ fn main() -> ExitCode {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            // A flag without its value is an error (1.0.0-rc.3, ChatGPT's
+            // review of rc.2: `hrs-from s.rs -o` exited 0).
             "-o" => {
                 i += 1;
-                output = args.get(i).cloned();
+                let Some(v) = args.get(i).filter(|v| !v.starts_with('-')) else {
+                    eprintln!("hrs-from: `-o` needs a path\nusage: hrs-from <input.rs> [-o <output.hrs>]");
+                    return ExitCode::from(2);
+                };
+                output = Some(v.clone());
             }
             "--raw" => {}
             s if input.is_none() => input = Some(s.to_string()),

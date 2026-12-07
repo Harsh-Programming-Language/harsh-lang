@@ -321,8 +321,8 @@ added to waitlist
 Several imports from one place can share their prefix:
 
 ```rust harsh
-use std.(cmp.Ordering, collections.HashMap)   // two paths sharing a prefix
-use std.io.(self, Write)                      // the module itself, and one item from it
+use std.( cmp.Ordering, collections.HashMap )   // two paths sharing a prefix
+use std.io.( self, Write )                      // the module itself, and one item from it
 use std.collections.*                         // everything: the glob, for tests and preludes
 
 fn main$:

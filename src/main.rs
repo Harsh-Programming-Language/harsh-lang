@@ -140,7 +140,7 @@ fn main() -> ExitCode {
 fn at_workspace_root(first: &str, rest: &[String]) -> Option<ExitCode> {
     let per_member = matches!(first, "build" | "check" | "test" | "lint")
         || (first == "-c" && !rest.is_empty())
-        || (first == "fmt" && rest.iter().all(|a| a == "--check"));
+        || (first == "fmt" && rest.iter().all(|a| a == "--check" || a == "--diff"));
     let one_program = matches!(first, "run" | "--" | "watch" | "publish" | "add");
     if !per_member && !one_program {
         return None;
@@ -469,11 +469,52 @@ fn expand(args: &[String]) -> ExitCode {
     }
 }
 
-/// `hrs fmt [--check] [files]`: the formatter (`fmt.rs`) over the given
-/// files, or every `.hrs` under `src/` of the project found from here.
+/// Each change `hrs fmt` would make, as removed (`-`) and added (`+`) lines
+/// under the line number where it starts (`hrs fmt --diff`).
+fn line_diff(name: &str, a: &str, b: &str) -> String {
+    let x: Vec<&str> = a.lines().collect();
+    let y: Vec<&str> = b.lines().collect();
+    // Longest common subsequence of lines, then walk it.
+    let (n, m) = (x.len(), y.len());
+    let mut l = vec![vec![0u32; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            l[i][j] = if x[i] == y[j] { l[i + 1][j + 1] + 1 } else { l[i + 1][j].max(l[i][j + 1]) };
+        }
+    }
+    let mut out = String::new();
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        if i < n && j < m && x[i] == y[j] {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        out.push_str(&format!("{name}:{}\n", i + 1));
+        while i < n || j < m {
+            if i < n && j < m && x[i] == y[j] {
+                break;
+            }
+            if i < n && (j >= m || l[i + 1][j] >= l[i][j + 1]) {
+                out.push_str(&format!("-{}\n", x[i]));
+                i += 1;
+            } else {
+                out.push_str(&format!("+{}\n", y[j]));
+                j += 1;
+            }
+        }
+    }
+    out
+}
+
+/// `hrs fmt [--check | --diff] [files]`: the formatter (`fmt.rs`) over the
+/// given files, or every `.hrs` under `src/` of the project found from here.
 fn fmt(args: &[String]) -> ExitCode {
-    let check = args.iter().any(|a| a == "--check");
-    let mut files: Vec<PathBuf> = args.iter().filter(|a| *a != "--check").map(PathBuf::from).collect();
+    let diff = args.iter().any(|a| a == "--diff");
+    // `--diff` shows the changes and writes nothing, like `--check` (the
+    // user, 2026-11-30: `hrs fmt` never stops to ask; previewing is a flag).
+    let check = diff || args.iter().any(|a| a == "--check");
+    let mut files: Vec<PathBuf> = args.iter().filter(|a| *a != "--check" && *a != "--diff").map(PathBuf::from).collect();
     if files.is_empty() {
         match Project::find() {
             Ok(p) => {
@@ -500,6 +541,7 @@ fn fmt(args: &[String]) -> ExitCode {
     }
     let mut changed = 0usize;
     let mut skipped = 0usize;
+    let mut errors = 0usize;
     for f in &files {
         let src = match std::fs::read_to_string(f) {
             Ok(s) => s,
@@ -519,15 +561,45 @@ fn fmt(args: &[String]) -> ExitCode {
             );
             continue;
         }
+        // A syntax error is not layout: `hrs fmt` says it, as `hrs` would,
+        // and leaves the file as written (the user's separation, 2026-11-30).
+        if out == src {
+            let read = harsh_lang::layout::with_legacy(|| harsh_lang::driver::transpile_str(&src));
+            if read.is_err() {
+                let tmp = std::env::temp_dir().join(format!("hrs-fmt-{}", std::process::id()));
+                let msg = harsh_lang::layout::with_legacy(|| harsh_lang::driver::transpile_one(&src, f, &tmp.with_extension("rs"), &tmp.with_extension("map")))
+                    .err()
+                    .or(read.err())
+                    .unwrap_or_default();
+                let _ = std::fs::remove_file(tmp.with_extension("rs"));
+                let _ = std::fs::remove_file(tmp.with_extension("map"));
+                // The project's own proc macros are not loaded by `hrs fmt`:
+                // that is the formatter's limit, not an error in the file.
+                if msg.contains("among this project's proc macros") {
+                    eprintln!("hrs fmt: {}: left as written -- it uses the project's Harsh proc macros, which `hrs fmt` does not load yet", f.display());
+                    skipped += 1;
+                    continue;
+                }
+                eprintln!("{msg}");
+                errors += 1;
+                continue;
+            }
+        }
         if out != src {
             changed += 1;
-            if check {
+            if diff {
+                print!("{}", line_diff(&f.display().to_string(), &src, &out));
+            } else if check {
                 println!("{}", f.display());
             } else if let Err(e) = std::fs::write(f, &out) {
                 eprintln!("hrs: {}: {}", f.display(), e);
                 return ExitCode::FAILURE;
             }
         }
+    }
+    if errors > 0 {
+        eprintln!("hrs fmt: {} of {} files have errors (above), left as written; {} reformatted", errors, files.len(), changed);
+        return ExitCode::FAILURE;
     }
     if check {
         if changed > 0 || skipped > 0 {
@@ -563,8 +635,9 @@ fn c_cmd(args: &[String]) -> ExitCode {
             return ExitCode::FAILURE;
         }
         let toml = std::fs::read_to_string(p.root.join("Cargo.toml")).unwrap_or_default();
-        let package = toml.split("\n[").next().unwrap_or("");
-        let has = |k: &str| package.lines().any(|l| { let t = l.trim_start(); t.starts_with(&format!("{k} ")) || t.starts_with(&format!("{k}=")) || (k == "license" && t.starts_with("license-file")) });
+        let doc = harsh_lang::manifest::parse(&toml).ok();
+        let package = doc.as_ref().and_then(|d| d.get("package")).and_then(|p| p.as_table_like());
+        let has = |k: &str| package.map_or(false, |p| p.get(k).is_some() || (k == "license" && p.get("license-file").is_some()));
         for k in ["description", "license"] {
             if !has(k) {
                 eprintln!("hrs: warning: Cargo.toml has no `{k}` in [package] -- crates.io requires it");
@@ -796,25 +869,24 @@ fn publish(_args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     }
     let mut problems = Vec::new();
-    let package: String = cargo.split("\n[").next().unwrap_or("").to_string();
+    // Read as TOML (0.14): a key written `name="x"`, dotted, or with a
+    // comment after it is the key it is.
+    let doc = harsh_lang::manifest::parse(&cargo).ok();
+    let package = doc.as_ref().and_then(|d| d.get("package")).and_then(|p| p.as_table_like());
     for key in ["name", "version", "description"] {
-        if !package.lines().any(|l| l.trim_start().starts_with(&format!("{key} ")) || l.trim_start().starts_with(&format!("{key}="))) {
+        if package.map_or(true, |p| p.get(key).is_none()) {
             problems.push(format!("Cargo.toml has no `{key}` in [package]"));
         }
     }
-    if !package.lines().any(|l| { let t = l.trim_start(); t.starts_with("license ") || t.starts_with("license=") || t.starts_with("license-file") }) {
+    if package.map_or(true, |p| p.get("license").is_none() && p.get("license-file").is_none()) {
         problems.push("Cargo.toml has no `license` (or `license-file`) in [package]".to_string());
     }
-    let mut in_deps = false;
-    for l in hrs.lines() {
-        let t = l.trim();
-        if t.starts_with('[') {
-            in_deps = t == "[dependencies]";
-            continue;
-        }
-        if in_deps && t.contains("path") && !t.contains("version") && !t.starts_with('#') {
-            let dep = t.split('=').next().unwrap_or("").trim();
-            problems.push(format!("Hrs.toml: `{dep}` is a path -- a published crate names its dependencies by version"));
+    if let Some(deps) = harsh_lang::manifest::parse(&hrs).ok().as_ref().and_then(|d| d.get("dependencies")).and_then(|d| d.as_table_like()) {
+        for (dep, item) in deps.iter() {
+            let t = item.as_table_like();
+            if t.map_or(false, |t| t.get("path").is_some() && t.get("version").is_none()) {
+                problems.push(format!("Hrs.toml: `{dep}` is a path -- a published crate names its dependencies by version"));
+            }
         }
     }
     if problems.is_empty() {
@@ -826,6 +898,65 @@ fn publish(_args: &[String]) -> ExitCode {
     }
     eprintln!("hrs publish: Harsh's registry is not open yet. To share as Harsh today, list the crate by path in Hrs.toml; to publish the Rust to crates.io: hrs -c publish.");
     ExitCode::FAILURE
+}
+
+/// `name` checked as `cargo new` checks a package name, with its words
+/// (1.0.0-rc.4, ChatGPT's review of rc.3: rc.3's own rule made `deps` and
+/// `/…/-foo`, which then failed to build, and refused `café`, which Cargo
+/// builds). `Err` is what cargo refuses; `Ok` carries what it only warns
+/// about. A library may take a name a binary may not.
+fn package_name_problem(name: &str, lib: bool) -> Result<Vec<String>, String> {
+    // Cargo's list of keywords, as `cargo new` refuses them.
+    const KEYWORDS: &[&str] = &[
+        "Self", "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do", "dyn", "else", "enum",
+        "extern", "false", "final", "fn", "for", "if", "impl", "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override",
+        "priv", "pub", "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type", "typeof", "unsafe", "unsized",
+        "use", "virtual", "where", "while", "yield",
+    ];
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else { return Err("the package name cannot be empty".into()) };
+    if first.is_ascii_digit() {
+        return Err(format!("invalid character `{first}` in package name: `{name}`, the name cannot start with a digit"));
+    }
+    if !(unicode_ident::is_xid_start(first) || first == '_') {
+        return Err(format!(
+            "invalid character `{first}` in package name: `{name}`, the first character must be a Unicode XID start character (most letters or `_`)"
+        ));
+    }
+    if let Some(c) = chars.find(|&c| !(unicode_ident::is_xid_continue(c) || c == '-')) {
+        return Err(format!(
+            "invalid character `{c}` in package name: `{name}`, characters must be Unicode XID characters (numbers, `-`, `_`, or most letters)"
+        ));
+    }
+    if KEYWORDS.contains(&name) {
+        return Err(format!("invalid package name `{name}`: it is a Rust keyword"));
+    }
+    if name == "test" {
+        return Err(format!("invalid package name `{name}`: it conflicts with Rust's built-in test library"));
+    }
+    let mut warnings = Vec::new();
+    if ["deps", "examples", "build", "incremental"].contains(&name) {
+        if !lib {
+            return Err(format!("invalid package name `{name}`: it conflicts with cargo's build directory names"));
+        }
+        warnings.push(format!("package `{name}` will not support binary executables with that name, it conflicts with cargo's build directory names"));
+    }
+    if ["core", "std", "alloc", "proc_macro", "proc-macro"].contains(&name) {
+        warnings.push(format!("package name `{name}` may be confused with the package with that name in Rust's standard library"));
+    }
+    let lower = name.to_ascii_lowercase();
+    let windows = ["con", "prn", "aux", "nul"].contains(&lower.as_str())
+        || (lower.len() == 4 && (lower.starts_with("com") || lower.starts_with("lpt")) && lower.as_bytes()[3].is_ascii_digit() && lower.as_bytes()[3] != b'0');
+    if windows {
+        if cfg!(windows) {
+            return Err(format!("cannot use name `{name}`, it is a reserved Windows filename"));
+        }
+        warnings.push(format!("package name `{name}` is a reserved Windows filename"));
+    }
+    if !name.is_ascii() {
+        warnings.push(format!("invalid package name `{name}`: contains non-ASCII characters\nNon-ASCII crate names are not supported by Rust."));
+    }
+    Ok(warnings)
 }
 
 fn new_project(args: &[String]) -> ExitCode {
@@ -844,11 +975,35 @@ fn new_project(args: &[String]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
+    // One project at a time (1.0.0-rc.3, ChatGPT's review of rc.2: `hrs new
+    // one two` made `one/` and ignored `two`).
+    if names.len() > 1 {
+        eprintln!("hrs: one project name at a time, found {}\n{USAGE}", names.len());
+        return ExitCode::from(2);
+    }
     if name.starts_with('-') {
         eprintln!("hrs: `{name}` is not a project name -- a name cannot start with `-`\n{USAGE}");
         return ExitCode::from(2);
     }
     let root = PathBuf::from(name);
+    let Some(package) = root.file_name().and_then(|leaf| leaf.to_str()) else {
+        eprintln!("hrs: expected a project directory name");
+        return ExitCode::from(2);
+    };
+    // The leaf is the package name, so it follows cargo's rules; the parent
+    // directories may be named anything (1.0.0-rc.3, ChatGPT's review of
+    // rc.2: `hrs new 'my app'` wrote `name = "my app"`, which cargo refuses).
+    match package_name_problem(package, lib) {
+        Err(why) => {
+            eprintln!("hrs: error: {why}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+        Ok(warnings) => {
+            for w in warnings {
+                eprintln!("hrs: warning: {w}");
+            }
+        }
+    }
     if root.exists() {
         eprintln!("hrs: {} already exists", root.display());
         return ExitCode::FAILURE;
@@ -863,7 +1018,7 @@ fn new_project(args: &[String]) -> ExitCode {
     let _ = mk(
         root.join("Cargo.toml"),
         &format!(
-            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+            "[package]\nname = \"{package}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
              # Harsh sources are in src/**.hrs; `hrs build` writes the Rust project to export/.\n\
              [dependencies]\n"
         ),
@@ -900,13 +1055,20 @@ fn single_file(args: &[String]) -> ExitCode {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "-o" => {
+            // A flag without its value is an error, not a default (1.0.0-rc.3,
+            // ChatGPT's review of rc.2: `hrs a.hrs -o` exited 0).
+            "-o" | "--map" => {
+                let flag = args[i].clone();
                 i += 1;
-                output = args.get(i).map(PathBuf::from);
-            }
-            "--map" => {
-                i += 1;
-                map = args.get(i).map(PathBuf::from);
+                let Some(v) = args.get(i).filter(|v| !v.starts_with('-')) else {
+                    eprintln!("hrs: `{flag}` needs a path\n{}", USAGE);
+                    return ExitCode::from(2);
+                };
+                if flag == "-o" {
+                    output = Some(PathBuf::from(v));
+                } else {
+                    map = Some(PathBuf::from(v));
+                }
             }
             "--check" => check = true,
             s if s.ends_with(".hrs") => inputs.push(PathBuf::from(s)),
@@ -933,7 +1095,7 @@ fn single_file(args: &[String]) -> ExitCode {
         match std::fs::read_to_string(input) {
             Ok(s) => {
                 if let Ok(toks) = harsh_lang::lex::lex(&s) {
-                    arities.extend(harsh_lang::juxt::collect_arities(&toks));
+                    harsh_lang::juxt::merge_arities(&mut arities, harsh_lang::juxt::collect_arities(&toks));
                 }
                 sources.push(s);
             }

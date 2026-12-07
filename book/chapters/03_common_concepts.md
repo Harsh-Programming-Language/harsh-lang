@@ -127,13 +127,13 @@ fn main$:
 ```rust harsh
 fn main$:
     // A tuple holds a fixed number of values of any types.
-    let pair: (i32, &str) = (1, "one")
-    let (n, name) = pair                 // destructure into two variables
+    let pair: ( i32, &str ) = ( 1, "one" )
+    let ( n, name ) = pair                 // destructure into two variables
     println! "{} is {}" n name
     println! "{} {}" pair.0 pair.1       // or index by position
 
     // An array holds a fixed number of values of one type, on the stack.
-    let days = ["mon", "tue", "wed"]
+    let days = [ "mon", "tue", "wed" ]
     let zeros = [0; 4]                   // four zeros
     println! "{} {} {}" (days[0]) (days <- len$) (zeros <- len$)
 ```
@@ -211,7 +211,7 @@ use std.collections.HashSet
 
 fn main$:
     let mut seen = HashSet.new$
-    for word in ["a", "b", "a"]:
+    for word in [ "a", "b", "a" ]:
         seen <- insert word
         ()
     println! "{} distinct" (seen <- len$)
@@ -296,11 +296,12 @@ fn main$:
         else:
             "small"
 
-    // ...or under the line that holds the `if`, when it opened mid-line
-    let label = if n > 10:
-        "big"
-    else:
-        "small"
+    // ...also when the `if` is a value: `hrs fmt` puts it on its own line
+    let label =
+        if n > 10:
+            "big"
+        else:
+            "small"
 
     let mut count = 0
     while count < 3: count += 1
@@ -315,11 +316,14 @@ i = 1
 odd many false small small 3
 ```
 
-> **Harsh —** Inline, the body follows the colon on the same line, and the arms of a `match` written on one line are separated by commas — the only place a comma separates arms, since on their own lines the line ending does that. An `else` answers the nearest `if` above it, and it may sit at the column of any line of that `if`: under the `if` itself, or under the `let` that holds it when the `if` opened on the `let`'s line. A `while` or `for` whose body is one statement takes the inline form as readily as an `if` does.
+> **Harsh —** Inline, the body follows the colon on the same line, and the arms of a `match` written on one line are separated by commas — the only place a comma separates arms, since on their own lines the line ending does that. An `else` answers the nearest `if` above it, and it sits under that `if`, whatever the nesting. An `if` that is a value — after `=`, `=>`, `return` or `break` — goes on its own line one unit in, its body one unit past it and its `else` under it; written by hand, `let label = if n > 10:` puts the body one unit past the `if` and the `else` under the `if` too. (An `else` under the `let`, the placement of brace languages, is refused since 0.11.0; `hrs fmt` moves it.) A `while` or `for` whose body is one statement takes the inline form as readily as an `if` does.
 
 ### Loops
 
 ```rust harsh
+fn half (n: u32) -> u32:
+    n / 2
+
 fn main$:
     // `loop` repeats until `break`, and `break` can carry the loop's value.
     let mut counter = 0
@@ -341,12 +345,16 @@ fn main$:
         n -= 1
     // `for` walks anything iterable: an array, a range.
 
-    let a = [10, 20, 30]
+    let a = [ 10, 20, 30 ]
 
     for x in a:
         println! "{}" x
 
     for i in (1..4) <- rev$:
+        println! "{}" i
+
+    // A bound that is a call is isolated, as an argument is.
+    for i in 0..(half 6):
         println! "{}" i
 ```
 
@@ -361,9 +369,12 @@ fn main$:
 3
 2
 1
+0
+1
+2
 ```
 
-`loop` with `break value` is how you compute something by repetition and hand it out — the loop is an expression too. `while` is what you expect. `for` is the loop you will write most: it walks an iterator, never an index, so it cannot run off the end of the array, and `1..4` is a *range* (1, 2, 3 — the end is excluded; `1..=4` would include it). `<- rev$` reverses it; ranges and arrays are both things you can iterate, which is chapter 13's topic.
+`loop` with `break value` is how you compute something by repetition and hand it out — the loop is an expression too. `while` is what you expect. `for` is the loop you will write most: it walks an iterator, never an index, so it cannot run off the end of the array, and `1..4` is a *range* (1, 2, 3 — the end is excluded; `1..=4` would include it). `<- rev$` reverses it; ranges and arrays are both things you can iterate, which is chapter 13's topic. A bound that is a call is isolated in parentheses, as an argument is: `0..(half 6)`.
 
 ## 3.6 What you have
 

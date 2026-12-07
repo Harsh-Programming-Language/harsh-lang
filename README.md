@@ -68,15 +68,15 @@ let beta = x.svd(true, true).solve(&y, 1e-12).unwrap();
 The Book teaches all four in chapters 14 to 16; the Language Guide has a section on each; *Harsh by Example* has a page on each; Harshlings has exercises.
 
 ```sh
-cargo install harsh-lang            # hrs, hrs-from, hrs-remap, hrs-lsp
+cargo install harsh-lang@1.0.0-rc.4 --locked   # hrs, hrs-from, hrs-remap, hrs-lsp
 hrs new hello && cd hello && hrs run
 ```
 
 The toolchain is the crate [`harsh-lang`](https://crates.io/crates/harsh-lang); the VSCode extension is [`harsh-lang.harsh-lang`](https://marketplace.visualstudio.com/items?itemName=harsh-lang.harsh-lang) on the Marketplace (`code --install-extension harsh-lang.harsh-lang`).
 
-A layout transformation over Rust. Blocks are delimited by indentation instead of braces, paths use `.` instead of `::`, and field access and method calls use `<-` instead of `.`. Source files carry the `.hrs` extension.
+Harsh is a programming language that compiles to Rust, source to source. Its front end does the layout — blocks by indentation instead of braces — and the syntactic rewriting — juxtaposed calls, pipes and partial application, operator sections and composition, comprehensions, Julia's linear algebra — and expands Harsh's macros, then writes readable Rust with a source map back to your lines. Everything else is the Rust toolchain's: type checking, ownership and borrowing, optimisation, code generation. Paths use `.` instead of `::`, field access and method calls use `<-` instead of `.`, and source files carry the `.hrs` extension.
 
-The transpiler understands block structure and nothing else. There is no semantic AST, no type knowledge, and no name resolution — every token it does not explicitly rewrite is copied through to Rust. That is why generics, lifetimes, closures, `impl Trait`, `async`/`.await`, macros, and every future Rust syntax addition work without the transpiler knowing they exist.
+What the front end does not have is deliberate: no type system of its own, no borrow checker, no runtime. It reads syntax — which tokens are an expression, which call takes how many arguments — and leaves meaning to `rustc`, so generics, lifetimes, `impl Trait`, `async`/`.await` and every future Rust addition work without Harsh knowing they exist, and the Rust it writes is checked by `rustc` like any other.
 
 - `docs/START-HERE.md` — the map of everything else.
 - `docs/LANGUAGE.md` — the language reference.
@@ -88,7 +88,7 @@ The transpiler understands block structure and nothing else. There is no semanti
 cargo build --release
 ```
 
-Produces a library plus four binaries: `hrs` (the transpiler), `hrs-from` (the Rust-to-Harsh converter), `hrs-remap` (the diagnostic remapper), and `hrs-lsp` (the language server, on-type formatting only; design in `docs/LSP.md`). Both directions share the lexer, the block-kind table, and the carve-out list, which is why they live in one crate: separate crates would let the two directions drift apart silently.
+Produces a library plus four binaries: `hrs` (the transpiler), `hrs-from` (the Rust-to-Harsh converter), `hrs-remap` (the diagnostic remapper), and `hrs-lsp` (the language server: layout-aware typing, formatting, and hover, completion and go-to-definition through rust-analyzer; design in `docs/LSP.md`). Both directions share the lexer, the block-kind table, and the carve-out list, which is why they live in one crate: separate crates would let the two directions drift apart silently.
 
 ## Use
 
@@ -187,11 +187,11 @@ cd demo && cargo run
 
 ## Status
 
-Stage one is complete: layout, token substitution, source map, diagnostic remapping, curried parameter declarations, and the Rust-to-Harsh converter. All four examples transpile, compile, and run, and the transpiler round-trips through its own converter to a fixed point.
+This section describes Harsh 1.0, from its first release candidate, 1.0.0-rc.1. The current candidate is 1.0.0-rc.4. This section is reread at every minor release (a test fails until its version is the crate's).
 
-Deferred, because each requires an expression parser rather than a layout pass: juxtaposed application at call sites (`f x y`), indentation-form struct literals (`Point:`), and `<-` for type paths (`Router <- new()`).
+The language: layout, juxtaposed calls (`f x y`), pipes and partial application, operator sections and composition, the struct literal with `\`, comprehensions, linear algebra through `hrs_std`, Harsh's own macros (`macro_rules~`, procedural macros through `hrs_proc_macro`) beside Rust's, and foreign DSLs (`view!`, `rsx!`, `sql!`) carried through with Harsh inside them. The tools: `hrs` (projects, `fmt`, `watch`), `hrs-from` (Rust to Harsh), `hrs-remap`, `hrs-lsp`, the VS Code and Zed extensions, the tree-sitter grammar, a Jupyter kernel. The transpiler round-trips through its own converter to a fixed point, and its tests hold the whole corpus to invariants: a clean and an incremental build write the same Rust, `hrs fmt` changes no token, and malformed input gets a message, never a crash.
 
-Procedural macros and support for foreign DSLs (`view!`, `rsx!`, `sql!`) are still in development. Declarative macros are finished: Harsh's own `macro_rules~`, which unfolds into Harsh, and Rust's `macro_rules!`, copied verbatim.
+Not there yet: Harsh's own package registry (`hrs publish` checks a package and says how to share it today), inline errors in the editor (they come from `hrs check` and `hrs watch`). What 1.x promises, and what it leaves free, is `COMPATIBILITY.md`; the road to 1.0 is `docs/ROADMAP.md`.
 
 ## Licence
 
@@ -206,6 +206,8 @@ The name and logo are reserved separately — see `docs/TRADEMARK.md`. Anyone ma
 
 Harsh is Rust. Every semantic guarantee a Harsh program has — type checking, ownership and borrowing, memory safety, the standard library, the crate ecosystem — is Rust's. The transpiler changes how Rust is written and nothing about what it means; `rustc` does the checking and the remapper only delivers its messages to the right line. The Rust Project and the Rust Foundation deserve the credit for all of that. Rust is a trademark of the Rust Foundation; Harsh is not affiliated with or endorsed by the Rust Project.
 
-Harsh was designed by Bahiminin Benoit Dah and built with [Claude](https://claude.ai) (Anthropic): the design decisions are the author's, most of the code is Claude's, and every claim about the language was checked against a real compiler before it was believed — a habit that found several bugs on the way.
+I, Bahiminin Benoit Dah, designed Harsh and built it with [Claude](https://claude.ai/) (Anthropic): the design decisions are mine, most of the code is Claude's, and every claim about the language was checked against a real compiler before it was believed — a habit that found several bugs on the way.
 
-The two disagreed often, which was the point. The `\` mark, the three struct forms as equals, the pipes as the one deferral mechanism, the shape of a block literal, the name — each was the author's call, several against Claude's first opinion, and each held. The rule that made that work: every proposal had to be argued before it was built, and every claim checked against a compiler before it was believed — so a disagreement ended with an example either could point at, not with whoever spoke last.
+Claude and I disagreed often, which was the point. The `\` mark, the three struct forms as equals, the pipes as the one deferral mechanism, the shape of a block literal, the name — each was my call, several against Claude's first opinion, and each held. The rule that made that work: every proposal had to be argued before it was built, and every claim checked against a compiler before it was believed — so a disagreement ended with an example either of us could point at, not with whoever spoke last.
+
+Overall, the project has been real teamwork. About six months in, ChatGPT joined us as a third-party reviewer: its reviews found faults our own checks had missed, and it contributed fixes of its own. That gave all three of us the assurance we needed to put out the first release candidate.

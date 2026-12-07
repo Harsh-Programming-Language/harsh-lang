@@ -5,11 +5,11 @@
 ```rust harsh
 use std.collections.HashMap
 
-fn word_counts text: &str -> Vec<(String, usize)>:
+fn word_counts text: &str -> Vec<( String, usize )>:
     let mut counts = HashMap.new$
     for word in text <- split_whitespace$:
         *counts <- entry (word <- to_lowercase$) <- or_insert 0 += 1
-    let mut v: Vec<(String, usize)> = counts <- into_iter$ <- collect$
+    let mut v: Vec<( String, usize )> = counts <- into_iter$ <- collect$
     v <- sort_by (|a, b| b.1 <- cmp (&a.1))
     v
 ```

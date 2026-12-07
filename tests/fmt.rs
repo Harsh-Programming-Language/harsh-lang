@@ -1,8 +1,10 @@
 //! `hrs fmt` over the corpus: every `.hrs` in `examples/`, `examples/guide/`
 //! and `book/src/`, all hand-written in the recommended layout.
 //!
-//! Three checks. Rule 0: formatting changes no token, so the formatted
-//! source transpiles to the same Rust. Idempotence: formatting twice is
+//! Three checks. Rule 0: formatting changes no token of the Rust, so the
+//! formatted source transpiles to the same Rust (compared token by token,
+//! comments and a comma just before `}` or `]` aside; in the Harsh, a
+//! field's comma or a declaration's `\` may come or go with the layout). Idempotence: formatting twice is
 //! formatting once. The no-op: a file already in the recommended layout is
 //! left as it is -- and when it is not, the diff is either a formatter bug
 //! or a guide sentence to sharpen, and this test prints it.
@@ -71,6 +73,53 @@ fn corpus() -> Vec<PathBuf> {
     files
 }
 
+/// `corpus()` and every other `.hrs` in the tree: Design Patterns, the
+/// Harshonomicon and the website (0.13). For the formatter's invariants --
+/// it changes no token, it is idempotent -- which hold for any file; the
+/// no-op test keeps `corpus()`, since no gate forces the formatter on the
+/// books (the user's call).
+fn wider_corpus() -> Vec<PathBuf> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = corpus();
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        if let Ok(rd) = fs::read_dir(dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                let name = e.file_name().to_string_lossy().to_string();
+                if p.is_dir() {
+                    if !matches!(name.as_str(), "target" | "export" | ".hrs" | "dist") {
+                        walk(&p, out);
+                    }
+                } else if name.ends_with(".hrs") {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    for tree in [
+        root.join("patterns").join("sources").join("src"),
+        root.join("nomicon").join("sources").join("src"),
+        root.join("site").join("src"),
+    ] {
+        let before = files.len();
+        walk(&tree, &mut files);
+        assert!(!tree.is_dir() || files.len() > before, "{} exists but the walk found nothing in it", tree.display());
+    }
+    // `HRS_FMT_EXTRA`: more directories, outside the tree, held to the same
+    // invariants -- the release check passes Harshlings' solutions
+    // (1.0.0-rc.3).
+    if let Ok(extra) = std::env::var("HRS_FMT_EXTRA") {
+        for dir in extra.split(':').filter(|d| !d.is_empty()) {
+            let before = files.len();
+            walk(Path::new(dir), &mut files);
+            assert!(files.len() > before, "HRS_FMT_EXTRA: no .hrs in {dir}");
+        }
+    }
+    files.sort();
+    files.dedup();
+    files
+}
+
 /// The snippets a book marks with a flag that changes how they are built:
 /// `!error` (meant not to compile), `!test` / `!test!fail` (built with
 /// `rustc --test`, so no `main`), `!doc` (a cargo project). `!panic` is not
@@ -131,6 +180,13 @@ fn standalone() -> Vec<PathBuf> {
 }
 
 fn transpile(src: &str) -> Option<String> {
+    // The binary's own pipeline first: it sets a Rust macro's brace body
+    // aside (`tokio.select! { .. }`), which the steps below do not
+    // (2026-11-30: a Book file the helper alone could not read was taken
+    // for one Harsh refuses).
+    if let Ok(r) = harsh_lang::driver::transpile_str(src) {
+        return Some(r);
+    }
     let toks = harsh_lang::lex::lex(src).ok()?;
     // The same pipeline the binary runs: a file may define Harsh macros, and
     // a Rust `macro_rules!` zone is read here too. Skipping this step made
@@ -145,7 +201,18 @@ fn transpile(src: &str) -> Option<String> {
 }
 
 fn tokens(s: &str) -> Vec<String> {
-    harsh_lang::lex::lex_rust(s).map(|v| v.into_iter().filter(|t| !t.is_comment()).map(|t| t.text).collect()).unwrap_or_default()
+    // As Rule 0 compares: a comma right before `}` or `]` means nothing, and
+    // an arm's one-expression block is the arm written bare (the formatter
+    // moves a long arm's value after its `=>`, the user's rule of 2026-09-29).
+    let v: Vec<String> = harsh_lang::fmt::bare_arms(harsh_lang::lex::lex_rust(s).map(|v| v.into_iter().filter(|t| !t.is_comment()).map(|t| t.text).collect()).unwrap_or_default());
+    let mut out: Vec<String> = Vec::with_capacity(v.len());
+    for (k, t) in v.iter().enumerate() {
+        if t == "," && v.get(k + 1).map_or(false, |n| n == "}" || n == "]") {
+            continue;
+        }
+        out.push(t.clone());
+    }
+    out
 }
 
 fn first_diff(a: &str, b: &str) -> String {
@@ -159,7 +226,7 @@ fn first_diff(a: &str, b: &str) -> String {
 
 #[test]
 fn fmt_changes_no_token() {
-    let files = corpus();
+    let files = wider_corpus();
     // The development tree has the book's snippets too (266 files); a public
     // clone has the examples and the transpiler's own Harsh (43). Either is a
     // corpus; an empty one would mean the walk broke.
@@ -182,7 +249,7 @@ fn fmt_changes_no_token() {
 
 #[test]
 fn fmt_is_idempotent() {
-    for f in corpus() {
+    for f in wider_corpus() {
         let src = fs::read_to_string(&f).unwrap();
         let once = harsh_lang::fmt::format(&src);
         let twice = harsh_lang::fmt::format(&once);
@@ -304,25 +371,29 @@ fn fmt_shapes() {
         // `=` breaks before a multi-line group.
         (
             "fn main$:\n    let row = [\n        1,\n        2,\n    ]\n",
-            "fn main$:\n    let row =\n        [\n            1,\n            2,\n        ]\n",
+            "fn main$:\n    let row =\n        [ 1,\n          2, ]\n",
         ),
-        // A paren block: `(` line-final, prototype and body beneath, `)`
-        // under the callee; the chain resumes under its arrow.
+        // A paren block written JS style, `(` line-final: the `(` belongs to
+        // its argument, which joins a short callee's line, its body one unit
+        // past `|x|`; the `)` ends the body's last line (the user's rulings,
+        // 2026-11-30); the chain resumes under its arrow.
         (
             "fn main$:\n    let d: Vec<i32> =\n        v <- iter$\n            <- map (\n                |x|:\n                    x * 10\n            )\n            <- collect$\n",
-            "fn main$:\n    let d: Vec<i32> =\n        v <- iter$\n          <- map (\n                 |x|:\n                     x * 10\n             )\n          <- collect$\n",
+            "fn main$:\n    let d: Vec<i32> =\n        v <- iter$\n          <- map (|x|:\n                      x * 10)\n          <- collect$\n",
         ),
-        // The compact prototype with the `)` on its own line is opened up.
+        // The compact prototype stays on the call's line, its body one unit
+        // past `|x|`, and the `)` on its own line joins the body's last line
+        // (the user's rulings, 2026-11-30).
         (
             "fn main$:\n    v <- iter$\n      <- map (|x|:\n            x * 10\n        )\n      <- count$\n",
-            "fn main$:\n    v <- iter$\n      <- map (\n             |x|:\n                 x * 10\n         )\n      <- count$\n",
+            "fn main$:\n    v <- iter$\n      <- map (|x|:\n                  x * 10)\n      <- count$\n",
         ),
         // The compact form with the closer ending the body is kept.
         ("fn main$:\n    v <- iter$\n      <- map (|x|:\n                  x * 10)\n      <- count$\n", "fn main$:\n    v <- iter$\n      <- map (|x|:\n                  x * 10)\n      <- count$\n"),
         // A long receiver: links one unit past its line; the `=` breaks
         // before a chain of two or more links.
         (
-            "fn main$:\n    let s = [1, 2] <- iter$\n                   <- map (|x| x)\n                   <- sum$\n", "fn main$:\n    let s =\n        [1, 2] <- iter$\n               <- map (|x| x)\n               <- sum$\n"),
+            "fn main$:\n    let s = [1, 2] <- iter$\n                   <- map (|x| x)\n                   <- sum$\n", "fn main$:\n    let s =\n        [ 1, 2 ] <- iter$\n                 <- map (|x| x)\n                 <- sum$\n"),
         // One or two links fit on one line: joined.
         // One link: unchanged, written vertically or not (rule 1); its column
         // follows the receiver rule (`File.open "x"` is 13 wide: hangs).
@@ -400,7 +471,7 @@ fn the_receiver_decides() {
 #[test]
 fn arguments_beneath_the_callee() {
     let src = "fn f$:\n    let app =\n        Router.new$ <- leptos_routes (&leptos_options) routes (do:\n                            let leptos_options = leptos_options <- clone$\n                            move || shell (leptos_options <- clone$)\n                        )\n                    <- fallback (leptos_axum.file_and_error_handler shell)\n                    <- with_state leptos_options\n    println! \"The area of the rectangle is {} square pixels.\" (area width1 height1)\n    app\n";
-    let want = "fn f$:\n    let app =\n        Router.new$ <- leptos_routes\n                           (&leptos_options)\n                           routes\n                           (do:\n                                let leptos_options = leptos_options <- clone$\n                                move || shell (leptos_options <- clone$)\n                           )\n                    <- fallback (leptos_axum.file_and_error_handler shell)\n                    <- with_state leptos_options\n    println!\n        \"The area of the rectangle is {} square pixels.\"\n        (area width1 height1)\n    app\n";
+    let want = "fn f$:\n    let app =\n        Router.new$ <- leptos_routes\n                           (&leptos_options)\n                           routes\n                           (do:\n                                let leptos_options = leptos_options <- clone$\n                                move || shell (leptos_options <- clone$))\n                    <- fallback (leptos_axum.file_and_error_handler shell)\n                    <- with_state leptos_options\n    println!\n        \"The area of the rectangle is {} square pixels.\"\n        (area width1 height1)\n    app\n";
     assert_eq!(harsh_lang::fmt::format(src), want);
     assert_eq!(harsh_lang::fmt::format(want), want, "idempotent");
 }
@@ -412,7 +483,7 @@ fn arguments_beneath_the_callee() {
 #[test]
 fn chains_recurse_and_tails_continue() {
     let src = "fn f$:\n    let e = xs <- iter$ <- map (|x| x <- foo$ <- bar$ <- baz$ <- qux$) <- collect$\n    let app =\n        Router.new$ <- leptos_routes\n                           (&leptos_options)\n                           routes\n                           (do:\n                                let leptos_options = leptos_options <- clone$\n                                move || shell (leptos_options <- clone$)\n                           ) <- fallback (leptos_axum.file_and_error_handler shell) <- with_state leptos_options\n    app\n";
-    let want = "fn f$:\n    let e =\n        xs <- iter$\n           <- map (|x| x <- foo$\n                         <- bar$\n                         <- baz$\n                         <- qux$)\n           <- collect$\n    let app =\n        Router.new$ <- leptos_routes\n                           (&leptos_options)\n                           routes\n                           (do:\n                                let leptos_options = leptos_options <- clone$\n                                move || shell (leptos_options <- clone$)\n                           )\n                    <- fallback (leptos_axum.file_and_error_handler shell)\n                    <- with_state leptos_options\n    app\n";
+    let want = "fn f$:\n    let e =\n        xs <- iter$\n           <- map (|x| x <- foo$\n                         <- bar$\n                         <- baz$\n                         <- qux$)\n           <- collect$\n    let app =\n        Router.new$ <- leptos_routes\n                           (&leptos_options)\n                           routes\n                           (do:\n                                let leptos_options = leptos_options <- clone$\n                                move || shell (leptos_options <- clone$))\n                    <- fallback (leptos_axum.file_and_error_handler shell)\n                    <- with_state leptos_options\n    app\n";
     assert_eq!(harsh_lang::fmt::format(src), want);
     assert_eq!(harsh_lang::fmt::format(want), want, "idempotent");
 }
@@ -434,8 +505,10 @@ fn a_bracket_aligns_its_lines_under_its_first_entry() {
     let cols: Vec<usize> = beneath.lines().filter(|l| l.contains('1') || l.contains('4'))
         .map(|l| l.len() - l.trim_start().len()).collect();
     assert_eq!(cols[0], cols[1], "rows beneath the bracket align, no staircase:\n{beneath}");
-    let vec = "fn main$:\n    let v =\n        [1, 2,\n         3]\n";
-    assert_eq!(f(vec), vec);
+    // Over several lines, one item per line (the user's rulings, 2026-10-16
+    // and 2026-11-30); the items under the first.
+    let vec = "fn main$:\n    let v =\n        [ 1, 2,\n          3 ]\n";
+    assert_eq!(f(vec), "fn main$:\n    let v =\n        [ 1,\n          2,\n          3 ]\n");
     let paren = "fn main$:\n    let w =\n        f a (g b\n                 c)\n";
     assert_eq!(f(paren), paren, "parens keep their rule");
 }
@@ -510,7 +583,7 @@ fn a_literal_at_a_lines_start_keeps_its_mark() {
 
 #[test]
 fn two_items_and_nested_literals_are_the_authors() {
-    let src = "struct A\n    n: i32\nstruct D\n    inner: A\n    good: bool\n\nfn main$:\n    let p = (1, 2)\n    let d = D\\ inner = A\\ n = 1, good = true\n    let q = A\\ n = 2\n    println! \"{} {} {}\" (p <- 0) (d <- good) (q <- n)\n";
+    let src = "struct A\n    n: i32\nstruct D\n    inner: A\n    good: bool\n\nfn main$:\n    let p = ( 1, 2 )\n    let d = D\\ inner = A\\ n = 1, good = true\n    let q = A\\ n = 2\n    println! \"{} {} {}\" (p <- 0) (d <- good) (q <- n)\n";
     assert_eq!(fmt(src), src);
 }
 

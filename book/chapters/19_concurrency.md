@@ -86,7 +86,7 @@ use std.sync.mpsc
 use std.thread
 
 fn main$:
-    let (tx, rx) = mpsc.channel$
+    let ( tx, rx ) = mpsc.channel$
 
     thread.spawn move ||:
         let val = String.from "hi"
@@ -109,7 +109,7 @@ use std.sync.mpsc
 use std.thread
 
 fn main$:
-    let (tx, rx) = mpsc.channel$
+    let ( tx, rx ) = mpsc.channel$
 
     thread.spawn move ||:
         let val = String.from "hi"
@@ -142,16 +142,16 @@ use std.thread
 use std.time.Duration
 
 fn main$:
-    let (tx, rx) = mpsc.channel$
+    let ( tx, rx ) = mpsc.channel$
     let tx1 = tx <- clone$
 
     thread.spawn move ||:
-        for val in ["hi", "from", "the", "thread"]:
+        for val in [ "hi", "from", "the", "thread" ]:
             tx1 <- send (String.from val) <- unwrap$
             thread.sleep (Duration.from_millis 1)
 
     thread.spawn move ||:
-        for val in ["more", "messages", "for", "you"]:
+        for val in [ "more", "messages", "for", "you" ]:
             tx <- send (String.from val) <- unwrap$
             thread.sleep (Duration.from_millis 1)
 
@@ -232,7 +232,7 @@ error[E0277]: `Rc<std::sync::Mutex<i32>>` cannot be sent between threads safely
 Refused. `Rc` counts references without any synchronisation — two threads incrementing the count at once would corrupt it — and so `Rc<T>` is not `Send`, and `spawn` requires `Send`. The type system knows which types are safe to move across threads, and this one is not. The thread-safe reference count is `Arc`, *atomic* `Rc`, with the same API:
 
 ```rust harsh
-use std.sync.(Arc, Mutex)
+use std.sync.( Arc, Mutex )
 use std.thread
 
 fn main$:

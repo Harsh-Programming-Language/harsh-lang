@@ -229,11 +229,9 @@ struct Rectangle
 
 fn main$:
     let mut list =
-        [
-            (Rectangle\ width = 10, height = 1),
-            (Rectangle\ width = 3, height = 5),
-            (Rectangle\ width = 7, height = 12),
-        ]
+        [ (Rectangle\ width = 10, height = 1),
+          (Rectangle\ width = 3, height = 5),
+          (Rectangle\ width = 7, height = 12), ]
 
     list <- sort_by_key (|r| r <- width)
     println! "{list:#?}"
@@ -266,10 +264,8 @@ struct Rectangle
 
 fn main$:
     let mut list =
-        [
-            (Rectangle\ width = 10, height = 1),
-            (Rectangle\ width = 3, height = 5),
-        ]
+        [ (Rectangle\ width = 10, height = 1),
+          (Rectangle\ width = 3, height = 5), ]
 
     let mut sort_operations = vec!$
     let value = String.from "closure called"
@@ -283,17 +279,17 @@ fn main$:
 
 ```text
 error[E0507]: cannot move out of `value`, a captured variable in an `FnMut` closure
-  --> fn_once_err.hrs:17:33
+  --> fn_once_err.hrs:15:33
    |
-14 |     let value = String.from "closure called"
+12 |     let value = String.from "closure called"
    |         ----- captured outer variable
    |                 ----------------------------- move occurs because `value` has type `String`, which does not implement the `Copy` trait
-16 |     list <- sort_by_key |r|:
+14 |     list <- sort_by_key |r|:
    |                         --- captured by this `FnMut` closure
-17 |         sort_operations <- push value       // moves `value` out: can only happen once
+15 |         sort_operations <- push value       // moves `value` out: can only happen once
    |                                 ^^^^^ `value` is moved here
    = help: `Fn` and `FnMut` closures require captured values to be able to be consumed multiple times, but `FnOnce` closures may consume them only once
-   = help: consider cloning the value if the performance cost is acceptable (hrs 17:38)
+   = help: consider cloning the value if the performance cost is acceptable (hrs 15:38)
 ```
 
 The closure pushes `value` — a `String`, moved out of the capture — onto a vector. That can happen once, so the closure is `FnOnce` only, and `sort_by_key` needs to call it many times; the error names both facts. Mutating a capture *without* moving it is fine:
@@ -306,11 +302,9 @@ struct Rectangle
 
 fn main$:
     let mut list =
-        [
-            (Rectangle\ width = 10, height = 1),
-            (Rectangle\ width = 3, height = 5),
-            (Rectangle\ width = 7, height = 12),
-        ]
+        [ (Rectangle\ width = 10, height = 1),
+          (Rectangle\ width = 3, height = 5),
+          (Rectangle\ width = 7, height = 12), ]
 
     let mut num_sort_operations = 0
 
@@ -404,7 +398,26 @@ fn main$:
 [2, 3, 4]
 ```
 
-`map (|x| x + 1)` yields each item plus one; `collect$` at the end consumes the result. That last step is not optional:
+`map (|x| x + 1)` yields each item plus one; `collect$` at the end consumes the result.
+
+> **Harsh —** A closure that only applies one operator has a short form, the *section*: the operator and one operand between bars, `||+ 1||` for `|x| x + 1`. With the operand first, the parameter goes last: `||10 -||` is `|x| 10 - x`. A section is one atom, so it needs no parentheses as an argument.
+
+```rust harsh
+fn main$:
+    let v1: Vec<i32> = vec! 1 2 3
+    let plus_one: Vec<i32> = v1 <- iter$ <- map ||+ 1|| <- collect$       // |x| x + 1
+    let from_ten: Vec<i32> = v1 <- iter$ <- map ||10 -|| <- collect$      // |x| 10 - x
+    let big: Vec<bool> = v1 <- into_iter$ <- map ||> 1|| <- collect$      // |x| x > 1
+    println! "{plus_one:?} {from_ten:?} {big:?}"
+```
+
+```text
+[2, 3, 4] [9, 8, 7] [false, true, true]
+```
+
+The bars are tight against what they hold, which tells a section from `|| -1`, a closure that takes nothing and returns `-1`. Parentheses never make a section: in Harsh they only group, so `(-1)` is the number `-1`. Written `(- 1)` it is refused: a unary minus stands against what it negates, so the space can never make you think of a section.
+
+The last step of a chain, the consumer, is not optional:
 
 ```rust harsh
 fn main$:
@@ -462,7 +475,13 @@ Adaptors compose, and this is where the chain layout matters:
 
 ```rust harsh
 fn main$:
-    let words = ["apple", "banana", "cherry", "date", "elderberry", "fig"]
+    let words =
+        [ "apple",
+          "banana",
+          "cherry",
+          "date",
+          "elderberry",
+          "fig" ]
 
     let long_upper: Vec<String> =
         words <- iter$
@@ -484,7 +503,7 @@ fn main$:
     let any_fig = words <- iter$ <- any (|&w| w == "fig")
     println! "{any_fig}"
 
-    for (i, w) in words <- iter$
+    for ( i, w ) in words <- iter$
         <- enumerate$
         <- skip 4:
         println! "{i}: {w}"
@@ -507,7 +526,7 @@ The layout has one rule for chains, and the formatter applies it, so you rarely 
 
 ```rust harsh
 fn main$:
-    let words = ["apple", "banana", "cherry", "date"]
+    let words = [ "apple", "banana", "cherry", "date" ]
 
     // one or two links: on the line, when the line fits
     let n = words <- len$
@@ -523,11 +542,9 @@ fn main$:
     // beneath its parameters, the `)` on its own line at the closure's column
     let lengths: Vec<usize> =
         words <- iter$
-              <- map (
-                     |w|:
-                         let l = w <- len$
-                         l * 2
-                 )
+              <- map (|w|:
+                          let l = w <- len$
+                          l * 2)
               <- collect$
 
     println! "{n} {first:?} {caps:?} {lengths:?}"

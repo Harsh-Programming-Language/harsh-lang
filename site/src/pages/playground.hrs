@@ -1,8 +1,8 @@
 use dioxus.prelude.*
 
-use crate.components.( Editor, tidy)
+use crate.components.( Editor, tidy )
 use crate.samples.HERO_HARSH
-use harsh_lang.driver.( single_file, transpile_str)
+use harsh_lang.driver.( single_file, transpile_str )
 
 /// The script that compiles and runs the Rust: the Rust Playground's own
 /// API, called as mdBook's Run buttons call it. The program is compiled and

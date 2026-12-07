@@ -28,8 +28,8 @@ fn largest_char list: &[char] -> &char:
     largest
 
 fn main$:
-    println! "{}" (largest_i32 (&[34, 50, 25, 100, 65]))
-    println! "{}" (largest_char (&['y', 'm', 'a', 'q']))
+    println! "{}" (largest_i32 (&[ 34, 50, 25, 100, 65 ]))
+    println! "{}" (largest_char (&[ 'y', 'm', 'a', 'q' ]))
 ```
 
 ```text
@@ -50,7 +50,7 @@ fn largest<T> list: &[T] -> &T:
     largest
 
 fn main$:
-    println! "{}" (largest (&[34, 50, 25, 100, 65]))
+    println! "{}" (largest (&[ 34, 50, 25, 100, 65 ]))
 ```
 
 ```text
@@ -77,8 +77,8 @@ fn largest<T: PartialOrd> list: &[T] -> &T:
     largest
 
 fn main$:
-    println! "{}" (largest (&[34, 50, 25, 100, 65]))
-    println! "{}" (largest (&['y', 'm', 'a', 'q']))
+    println! "{}" (largest (&[ 34, 50, 25, 100, 65 ]))
+    println! "{}" (largest (&[ 'y', 'm', 'a', 'q' ]))
 ```
 
 ```text
@@ -486,7 +486,7 @@ If every reference needed a written lifetime the language would be unusable, so 
 fn first_word s: &str -> &str:
     let bytes = s <- as_bytes$
 
-    for (i, &item) in bytes <- iter$ <- enumerate$:
+    for ( i, &item ) in bytes <- iter$ <- enumerate$:
         if item == b' ':
             return &s[0..i]
 

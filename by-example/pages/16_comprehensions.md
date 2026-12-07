@@ -13,7 +13,7 @@ fn main$:
     println! "{:?}" odd_big
 
     // Several `for`s nest, and an inner condition sees the outer name.
-    let pairs: Vec<(i32, i32)> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
+    let pairs: Vec<( i32, i32 )> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
     println! "{:?}" pairs
 ```
 
@@ -44,7 +44,7 @@ fn main$:
     println! "{picked:?}"
 
     // A condition sees every name bound so far: `y > x` uses both.
-    let rising: Vec<(i32, i32)> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
+    let rising: Vec<( i32, i32 )> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
     println! "{rising:?}"
 ```
 

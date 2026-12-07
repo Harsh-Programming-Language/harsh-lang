@@ -599,7 +599,7 @@ fn harsh_hover(md: &str) -> String {
             out.push_str(&rest[start..]);
             return out;
         };
-        let body = &rest[body_at..body_at + end];
+        let body = &rest[body_at..(body_at + end)];
         let lines: Vec<&str> = body.lines().collect();
         let harsh: Option<Vec<String>> = if lines.len() <= 6 { lines.iter().map(|l| harsh_line(l)).collect() } else { None };
         match harsh {
@@ -616,7 +616,7 @@ fn harsh_hover(md: &str) -> String {
             }
         }
         out.push_str("```");
-        rest = &rest[body_at + end + 3..];
+        rest = &rest[(body_at + end + 3)..];
     }
     out.push_str(rest);
     out
@@ -663,7 +663,7 @@ fn utf16_to_chars(text: &str, line: usize, col: u64) -> usize {
         units += ch.len_utf16() as u64;
         chars += 1;
     }
-    chars + (col.saturating_sub(units)) as usize
+    chars + col.saturating_sub(units) as usize
 }
 
 fn chars_to_utf16(text: &str, line: usize, chars: usize) -> u64 {

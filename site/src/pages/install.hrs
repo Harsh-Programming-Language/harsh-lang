@@ -2,7 +2,7 @@ use dioxus.prelude.*
 
 use crate.components.Code
 
-const INSTALL: &str = r#"cargo install harsh-lang
+const INSTALL: &str = r#"cargo install harsh-lang@1.0.0-rc.4 --locked
 hrs --version"#
 
 const NEW: &str = r#"hrs new hello

@@ -25,7 +25,7 @@ fn main$:
     // &String to &str, through Deref.
     println! "{}" (count (&owned))
     // An array to a slice.
-    println! "{}" (total (&[1, 2, 3]))
+    println! "{}" (total (&[ 1, 2, 3 ]))
     // A concrete type to a trait object.
     let shown: &dyn Display = &42
     println! "{shown}"

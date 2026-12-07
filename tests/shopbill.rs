@@ -56,16 +56,21 @@ fn s5_constructors_take_a_single_argument() {
 /// S6: a record literal inside a juxtaposed `vec!` argument.
 #[test]
 fn s6_a_record_literal_in_vec() {
-    let r = t("enum R\n    A\n    B\n        s: String\nfn main$:\n    let v = vec!\n        ((\"a\", R.A))\n        ((\"b\", R.B\\ s = String.from \"x\"))\n    ()\n").unwrap();
+    // The literal is isolated inside its tuple (0.11.0, the user's ruling of
+    // 2026-11-30): ShopBill's own `("b", R.B\ s = ..)` is refused now, and
+    // `hrs fmt` isolates it.
+    let r = t("enum R\n    A\n    B\n        s: String\nfn main$:\n    let v = vec!\n        ((\"a\", R.A))\n        ((\"b\", (R.B\\ s = String.from \"x\")))\n    ()\n").unwrap();
     assert!(flat(&r).contains("R::B{s:String::from(\"x\")}"), "{r}");
 }
 
-/// Ranges are atoms (2026-10-05): `f 0..3` applies; ends that are not atoms
-/// keep the range an operator.
+/// A range argument is isolated (2026-12-02, replacing 2026-10-05's "ranges
+/// of atoms are atoms"): by Rust's precedence `f 0..3` is `f(0)..3`, and its
+/// spacing says otherwise, so it is refused.
 #[test]
-fn ranges_of_atoms_are_atoms() {
-    let r = t("fn f r: std.ops.Range<i32> -> i32: 1\nfn main$:\n    let n = 5\n    let a = f 0..3\n    let b = f (n + 1..9)\n    ()\n").unwrap();
-    assert!(r.contains("f(0..3)") && r.contains("f(n + 1..9)"), "{r}");
+fn a_range_argument_is_isolated() {
+    let r = t("fn f r: std.ops.Range<i32> -> i32: 1\nfn main$:\n    let n = 5\n    let a = f (0..3)\n    let b = f ((n + 1)..9)\n    ()\n").unwrap();
+    assert!(r.contains("f(0..3)") && r.contains("f((n + 1)..9)"), "{r}");
+    assert!(t("fn f r: std.ops.Range<i32> -> i32: 1\nfn main$:\n    let a = f 0..3\n").is_err());
 }
 
 /// Rule 1 for holes: a hole's code is Harsh, so a mark in its strings is text.
@@ -112,47 +117,52 @@ fn a_statement_after_an_attribute_converts() {
     assert!(h.contains("let y = g a b"), "{h}");
 }
 
-/// An indexed group as an argument is isolated: `show (pair s).0` would
-/// index `show`'s result, so it is refused, naming `((pair s).0)`.
+/// An indexed group as an argument: parentheses only group (the user's
+/// ruling, 2026-12-01), so `(pair s).0` is one atom and `show (pair s).0` is
+/// `show(pair(s).0)` -- the 2026-10-06 refusal guarded a bug that took the
+/// argument's first `(` for a group. The isolated form stays valid.
 #[test]
-fn an_indexed_group_argument_is_isolated() {
+fn an_indexed_group_argument_is_one_atom() {
     let pre = "fn pair s: &str -> (String, usize): (s <- to_uppercase$, s <- len$)\nfn show s: String -> String: s\nfn main$:\n";
-    let e = t(&format!("{pre}    let a = show (pair \"x\").0\n")).unwrap_err();
-    assert!(e.contains("Isolate the whole argument: `((pair \"x\").0)`"), "{e}");
+    let r = t(&format!("{pre}    let a = show (pair \"x\").0\n")).unwrap();
+    assert!(r.contains("show(pair(\"x\").0)"), "{r}");
     let r = t(&format!("{pre}    let a = show ((pair \"x\").0)\n    println! \"{{}}\" ((pair \"x\").0)\n")).unwrap();
     assert!(r.contains("show(pair(\"x\").0)") && r.contains("println!(\"{}\", pair(\"x\").0)"), "{r}");
 }
 
-/// The layout of `&` (the user's convention, 2026-10-06): a reference tight,
-/// `&arg`; bit-and spaced, `a & b`; after a constructor, a single argument
-/// bare, `Some &arg`. `hrs-from` writes it, `hrs fmt` normalizes to it, and
-/// the transpiler accepts any spacing, since meaning never depends on it.
+/// The layout of `&` (2026-10-06; since 2026-12-02 its spacing carries
+/// meaning): a reference is tight, `&arg`, and a tight `&` with a space
+/// before it starts an argument, `myfunc &arg`; bit-and is spaced, `a & b`.
+/// `hrs-from` writes it; `hrs fmt` only tightens a reference. An operator
+/// spaced on one side, `a& b`, is refused since 2026-12-03, and `hrs fmt`
+/// leaves a file it cannot transpile as written.
 #[test]
 fn the_layout_of_ampersand() {
     let rust = "fn myfunc(x: &i32) -> i32 { *x }\nfn bump(x: &mut i32) { *x += 1; }\nfn main() {\n    let mut arg = 1;\n    let operand = 2;\n    let a = myfunc(& arg);\n    bump(& mut arg);\n    let c = Some(&arg);\n    let d = operand&operand;\n}\n";
     let h = harsh_lang::driver::convert_str(rust).unwrap();
-    for want in ["let a = myfunc (&arg)", "bump (&mut arg)", "let c = Some &arg", "let d = operand & operand"] {
+    for want in ["let a = myfunc &arg", "bump &mut arg", "let c = Some &arg", "let d = operand & operand"] {
         assert!(h.contains(want), "{want} in:\n{h}");
     }
-    let messy = "fn myfunc x: &i32 -> i32: *x\nfn main$:\n    let mut arg = 1\n    let operand = 2\n    let a = myfunc (& arg)\n    let c = Some & arg\n    let d = operand&operand\n";
+    let messy = "fn myfunc x: &i32 -> i32: *x\nfn main$:\n    let mut arg = 1\n    let operand = 2\n    let a = myfunc (& arg)\n    let c = Some & arg\n    let d = operand & operand\n    let e = myfunc &arg\n";
     let f = harsh_lang::fmt::format(messy);
-    for want in ["myfunc (&arg)", "Some &arg", "operand & operand"] {
+    for want in ["myfunc (&arg)", "Some &arg", "operand & operand", "let e = myfunc &arg"] {
         assert!(f.contains(want), "{want} in:\n{f}");
     }
     let (a, b) = (t(messy).unwrap(), t(&f).unwrap());
     assert_eq!(flat(&a), flat(&b), "the spacing changed the Rust");
+    assert!(t("fn main$:\n    let d = 1&2\n").unwrap().contains("let d = 1&2;"));
+    let e = t("fn main$:\n    let d = 1& 2\n").unwrap_err();
+    assert!(e.contains("tight on both sides or spaced on both"), "{e}");
 }
 
-/// `hrs fmt` writes a constructor's single prefixed argument bare, `Some &1`,
-/// and keeps the parentheses of a declaration and of several arguments.
+/// `hrs fmt` formats and never adds or removes a token (the user's ruling,
+/// 2026-12-02): `Some (&x)` keeps its parentheses (it wrote `Some &x`
+/// until 0.11.0), and so does every pair the author wrote.
 #[test]
-fn fmt_writes_a_constructors_single_argument_bare() {
-    let src = "struct P\n    v: i32\n\nimpl P\n    fn x (&self) -> &i32:\n        &self <- v\n\nfn main$:\n    let x = 1\n    let a = Some (&x)\n    assert_eq! (Some (&1)) (Some (&1))\n    let f = Some (&x) (&x)\n    ()\n";
-    let f = harsh_lang::fmt::format(src);
-    assert!(f.contains("let a = Some &x") && f.contains("assert_eq! (Some &1) (Some &1)"), "{f}");
-    assert!(f.contains("fn x (&self) -> &i32:") && f.contains("Some (&x) (&x)"), "{f}");
+fn fmt_never_adds_or_removes_a_token() {
+    let src = "struct P\n    v: i32\n\nimpl P\n    fn x (&self) -> &i32:\n        &self <- v\n\nfn main$:\n    let x = 1\n    let a = Some (&x)\n    assert_eq! (Some (&1)) (Some (&1))\n    let f = Some (&x) (&x)\n    let g = 2 + (x) - 1\n    ()\n";
+    assert_eq!(harsh_lang::fmt::format(src), src);
 }
-
 
 /// S2, ruled 2026-10-12 (0.8.2): a literal as an argument is isolated, and
 /// the bare form is refused with the isolated one named -- it became
@@ -217,7 +227,8 @@ fn s7_the_projects_folders_are_mirrored_not_linked() {
 }
 
 /// S2's layout, ruled 2026-10-13: a multi-line literal argument has its
-/// fields one unit past the literal's name and its `)` under its `(`. When
+/// fields one unit past the literal's name; its `)` ends the last field
+/// (2026-11-30: parens belong to the argument they isolate). When
 /// the fields would pass the width, the `(` goes beneath the callee, one
 /// unit past it; and when even that is too far, a long link goes to its own
 /// line first. One run is enough, and the Rust is the same.
@@ -227,21 +238,21 @@ fn s2_a_literal_argument_is_laid_out_past_its_name() {
     let cases = [
         (
             "    cards <- push (Card\\\n        id = 2\n        title = String.from \"Review\"\n    )\n",
-            "    cards <- push (Card\\\n                       id = 2\n                       title = String.from \"Review\"\n                  )\n",
+            "    cards <- push (Card\\\n                       id = 2\n                       title = String.from \"Review\")\n",
         ),
         (
             "    cards <- very_long_method_called_push (Card\\\n        id = 2\n        title = String.from \"Review\"\n    )\n",
-            "    cards <- very_long_method_called_push\n                 (Card\\\n                      id = 2\n                      title = String.from \"Review\"\n                 )\n",
+            "    cards <- very_long_method_called_push\n                 (Card\\\n                      id = 2\n                      title = String.from \"Review\")\n",
         ),
         (
             "    very_extremely_long_struct_called_cards <- very_extremely_long_method_called_push (Card\\\n        id = 2\n        title = String.from \"Review\"\n    )\n",
-            "    very_extremely_long_struct_called_cards\n        <- very_extremely_long_method_called_push\n               (Card\\\n                    id = 2\n                    title = String.from \"Review\"\n               )\n",
+            "    very_extremely_long_struct_called_cards\n        <- very_extremely_long_method_called_push\n               (Card\\\n                    id = 2\n                    title = String.from \"Review\")\n",
         ),
         // Beside a short receiver the link stays, even when the fields
         // still pass the width: a line of its own would gain two columns.
         (
             "    cards <- extend_from_a_rather_long_method_name (Card\\\n        id = 2\n        title = String.from \"Review, with a title long enough\"\n    )\n",
-            "    cards <- extend_from_a_rather_long_method_name\n                 (Card\\\n                      id = 2\n                      title = String.from \"Review, with a title long enough\"\n                 )\n",
+            "    cards <- extend_from_a_rather_long_method_name\n                 (Card\\\n                      id = 2\n                      title = String.from \"Review, with a title long enough\")\n",
         ),
     ];
     for (src, want) in cases {

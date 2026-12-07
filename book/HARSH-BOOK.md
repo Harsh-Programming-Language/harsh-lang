@@ -27,9 +27,13 @@ I would like to go
 
 The second is already in the first — the indentation was there all along; the braces and parentheses only repeat it, in a form the eye has to skip past. That is sometimes hard to see, and because of it some very simple concepts become harder to learn than they are. Harsh weeds out the braces to let Rust shine.
 
-Early in the work, Claude asked the author to justify removing braces from Rust at all. After a long enough exchange it put the answer in one line, and the line stayed:
+Early in the work, Claude asked me to justify removing braces from Rust at all. After a long enough exchange it put the answer in one line:
 
 > *Braces are for the compiler; indentation is for humans.* — Claude
+
+The first stable version of the syntax took three months of sleepless nights to build: sixteen to eighteen hours a day in the first month, ten to twelve in the next two. Long sessions of bug fixing and refactoring followed.
+
+About six months into the project, I added ChatGPT to it as a third-party reviewer. That finally gave me the assurance I needed to release the first release candidate!
 
 **Rust without braces.**
 **Rust with pipes, partial application, comprehensions and linear algebra.**
@@ -193,14 +197,14 @@ fn main$:
 
     loop:
         let mut line = String.new$
-        io.stdin$ <- read_line (&mut line) <- expect "read failed"
+        io.stdin$ <- read_line &mut line <- expect "read failed"
 
         let guess: u32 =
             match line <- trim$ <- parse$\
                 Ok n => n
                 Err _ => continue
 
-        match guess <- cmp (&secret)\
+        match guess <- cmp &secret\
             Ordering.Less => println! "higher"
             Ordering.Greater => println! "lower"
             Ordering.Equal => do:
@@ -239,7 +243,7 @@ Two things about this `let` will feel strange coming from most languages. First,
 ```rust harsh
 loop:
     let mut line = String.new$
-    io.stdin$ <- read_line (&mut line) <- expect "read failed"
+    io.stdin$ <- read_line &mut line <- expect "read failed"
 ```
 
 `loop:` opens a block that repeats forever; only `break` leaves it. Its body is the indented lines beneath.
@@ -249,7 +253,7 @@ loop:
 The next line is a **method chain**, and it is worth reading slowly because you will write chains like it constantly.
 
 - `io.stdin$` gets a handle on standard input.
-- `<- read_line (&mut line)` calls `read_line` on that handle, passing `&mut line` — a *mutable reference* to the string, which is how a function is allowed to change a value that belongs to you. The `&mut` is not decoration; without it the call does not compile. That is chapter 4 again.
+- `<- read_line &mut line` calls `read_line` on that handle, passing `&mut line` — a *mutable reference* to the string, which is how a function is allowed to change a value that belongs to you. The `&mut` is not decoration; without it the call does not compile. That is chapter 4 again.
 - `read_line` does not return the line. It returns a `Result` — a value that is either `Ok(bytes_read)` or `Err(some_error)` — because reading can fail. `<- expect "read failed"` says: if it is `Ok`, give me what is inside; if it is `Err`, stop the program and print this message. It is the bluntest way to handle a `Result`, fine for a toy, and chapter 9 replaces it.
 
 ```rust harsh
@@ -268,7 +272,7 @@ The line the user typed ends in a newline, so `<- trim$` removes it. `<- parse$`
 ## 2.5 Compare and decide
 
 ```rust harsh
-    match guess <- cmp (&secret)\
+    match guess <- cmp &secret\
         Ordering.Less => println! "higher"
         Ordering.Greater => println! "lower"
         Ordering.Equal => do:
@@ -278,7 +282,7 @@ The line the user typed ends in a newline, so `<- trim$` removes it. `<- parse$`
 
 `cmp` compares two values and returns an `Ordering`, which is an **enum** — a type whose value is one of a fixed set of named alternatives: `Less`, `Greater`, `Equal`. The `use std.cmp.Ordering` at the top is what lets us write `Ordering.Less` instead of `std.cmp.Ordering.Less`.
 
-The argument is `&secret`, a reference: `cmp` wants to *look at* the other number, not take it. You will see `&` on most arguments in Rust, and chapter 4 explains when you need it and when you do not.
+The argument is `&secret`, a reference: `cmp` wants to *look at* the other number, not take it. You will see `&` on most arguments in Rust, and chapter 4 explains when you need it and when you do not. Written tight against its name, with a space before it, `&secret` is one argument; `a & b`, spaced, is the bit-and operator.
 
 Three arms, one per alternative, and the compiler checks that there are three. The `Equal` arm has two statements, so it is a block, opened by `do:`, indented beneath. `break` ends the `loop`, and since there is nothing after the loop in `main`, the program ends.
 
@@ -359,41 +363,95 @@ hello, harsh 5 52 42 () 3 abc HELLO, HARSH 6 hello, ABC
 
 > **Harsh —** A function is applied by writing its arguments after it, separated by spaces: `add 2 3`. Parentheses around an argument mean *this is one argument* — `add (n * 2) (nothing$)` — and never *these are the arguments*; an argument that is a single token needs none. Applying a function to nothing is `nothing$`, because `()` is a value, the unit, and only ever that. The same rule declares a function: `fn add (a: i32) (b: i32)` is one group per parameter, and a lone parameter may drop its parentheses, `fn greet name: &str`. A block's opener says how its entries end, and there are only three kinds. A header that ends itself — `struct Point`, `impl Point`, `mod geometry`, `extern "C"` — needs no mark at all, since nothing but a name can follow it and what comes deeper can only be the body. A `\` opens a comma-separated list — a literal's fields, or a `match`'s arms. A `:` or `do:` opens statements. A grouping whose grammar belongs to someone else — a macro's own language — is not a block at all: it goes in the macro's braces, as Rust, and the Harsh inside is marked `@: … :@` (chapter 23).
 
-When an application meets operators, chains and pipes, it binds before any of them: `add 1 2 * 10` adds, then multiplies. The appendix *Precedence* sets out every level. An index written tight, `arr[1]`, is part of its atom, so `f arr[1]` passes the element — the same way `t.0` is part of `t`; brackets never apply, and an array passed as an argument is isolated, `f ([1, 2, 3])`. Two arrows share the work of reaching into things: `<-` reaches into a *value* — a field, a method, `v <- len$` — and `.` walks a *path* — a module, a type, an item, `String.from`. A macro applies like a function, with its `!` glued to its name: `vec! [1, 2, 3]`, `println! "{s}"`. And when an application and an arrow meet, **the application binds tighter**: in `greet "harsh" <- to_uppercase$` the function is applied first and the arrow takes its result, and the next arrow, or an operator, ends the arguments. The parentheses you will be tempted to write, `(greet "harsh") <- to_uppercase$`, are not wrong; they are not needed. Parentheses are needed the other way round — when the arrow belongs *inside* an argument, `greet (&(text <- to_uppercase$))`.
+When an application meets operators, chains and pipes, it binds before any of them: `add 1 2 * 10` adds, then multiplies. Section 2.8 sets out every level. An index written tight, `arr[1]`, is part of its atom, so `f arr[1]` passes the element — the same way `t.0` is part of `t`; brackets never apply, and an array passed as an argument is isolated, `f ([1, 2, 3])`. Two arrows share the work of reaching into things: `<-` reaches into a *value* — a field, a method, `v <- len$` — and `.` walks a *path* — a module, a type, an item, `String.from`. A macro applies like a function, with its `!` glued to its name: `vec! [1, 2, 3]`, `println! "{s}"`. And when an application and an arrow meet, **the application binds tighter**: in `greet "harsh" <- to_uppercase$` the function is applied first and the arrow takes its result, and the next arrow, or an operator, ends the arguments. The parentheses you will be tempted to write, `(greet "harsh") <- to_uppercase$`, are not wrong; they are not needed. Parentheses are needed the other way round — when the arrow belongs *inside* an argument, `greet &(text <- to_uppercase$)`.
 
 ## 2.7 One argument, one atom
 
 Every pair of parentheses in this chapter that was not a tuple has had the same job, and it is worth seeing the rule whole, because it explains each case at once instead of one at a time.
 
-Harsh separates arguments with spaces: `add 2 3` has two. So an argument that is itself made of several tokens — `n * 2`, `-1`, `&line`, `s <- len$` — would be read as several arguments, and must be **isolated**, wrapped in parentheses that say *this is one argument*. An argument of one token needs nothing: that token is an **atom**. Atoms are names and literals, and a few shapes that stay one piece because they are written tight: a path `Route.Home`, a tuple's item `pair.0`, an index `v[0]`, a call with no arguments `now$`, a turbofish `parse.<i32>$`, a range of atoms `0..n`, and anything already isolated `(n * 2)`.
+Harsh separates arguments with spaces: `add 2 3` has two. So an argument that is itself made of several tokens — `n * 2`, `s <- len$` — would be read as several arguments, and must be **isolated**, wrapped in parentheses that say *this is one argument*. An argument of one token needs nothing: that token is an **atom**. Atoms are names and literals, and a few shapes that stay one piece because they are written tight: a path `Route.Home`, a tuple's item `pair.0`, an index `v[0]`, a call with no arguments `now$`, a turbofish `parse.<i32>$`, and anything already isolated `(n * 2)`.
+
+An argument may also start with a **prefix** written tight against its atom, with a space before it: `&line`, `&mut v`, `-1`, `*p`, `!done`. The prefix and its atom are one argument — `read_line &mut line`, `add -1 n`.
 
 ```rust harsh
 fn add (a: i32) (b: i32) -> i32: a + b
 
 fn main$:
     let n = 4
-    let pair = (1, 2)
+    let pair = ( 1, 2 )
     let v = vec! 10 20 30
-    println! "{}" (add (n * 2) (-1))
+    println! "{}" (add (n * 2) -1)
     println! "{}" (add pair.0 v[1])
     println! "{}" (add (v <- len$ as i32) n)
     let total: i32 = (0..n) <- sum$
     println! "{total}"
 ```
 
-Each isolated argument there has several tokens: an operator, a negative number, a method step. Each bare one is an atom. The reason is always the same, so a reader never has to remember a list.
+Each isolated argument there has several tokens, spaced: an operator, a method step. Each bare one is an atom, a prefix on an atom among them. The reason is always the same, so a reader never has to remember a list.
 
-**Where nothing needs separating, nothing is isolated.** The parentheses exist only to tell an argument from its neighbours, so where there are no neighbours they are not needed. A function with one parameter writes it bare, however many tokens it has: `fn greet name: &str`, `fn bump &mut n: &mut i32`. After a constructor — a `struct` or enum variant the program declares (a record variant's fields are not constructors), or the prelude's `Some`, `Ok`, `Err` — a single argument is bare too: `Some &x`, `Some mut line`, `Ok ref v`. A constructor can only take its argument; it is never an operand of `&`. After any other name, `f & x` is bit-and, so a reference passed to a function is isolated: `f (&x)`.
+**Where nothing needs separating, nothing is isolated.** The parentheses exist only to tell an argument from its neighbours, so where there are no neighbours they are not needed. A function with one parameter writes it bare, however many tokens it has: `fn greet name: &str`, `fn bump &mut n: &mut i32`. A pattern after a constructor — a `struct` or enum variant the program declares, or the prelude's `Some`, `Ok`, `Err` — takes its single binding bare: `Some mut line`, `Ok ref v`.
 
-**Two operators keep their parentheses everywhere.** A leading `-` and a range whose ends are not atoms: `f (-1)`, `Celsius (-40..=0)`, `f (a + 1..n)` — because `f -1` is subtraction and `f a + 1..n` would split at the `+`.
+**The spacing shows what binds first.** Operators bind as they do in Rust (section 2.8), and the spaces must not say otherwise. Spaced, a symbol is the operator: `a - b`, `a * b`, `a & b`. Tight against its operand with a space before it, it starts an argument: `a -b` passes `-b` to `a`, and so does `f -1`. Tight on both sides, `a-b`, it is the operator again — and then its operands must be tight too, or the eye would read the line one way and the compiler another:
+
+```rust fragment
+let m = n-1              // n - 1: equal spacing, nothing to misread
+for i in 0..n-1:         // 0..(n - 1)
+for i in 0..n - 1:       // refused: 0..n looks bound first, but the range binds last
+for i in 0..(n - 1):     // the same, isolated
+let s = take 0..3        // refused: by precedence take(0)..3, to the eye take(0..3)
+let s = take (0..3)      // a range argument is isolated
+let r = (half 6)..x      // the range from what half 6 returns
+let k = fun x+1          // refused: write fun x + 1, or fun (x+1)
+```
+
+A range is never an atom: passed as an argument it is isolated, `f (0..3)`, `Celsius (-40..=0)`. And `&` follows the same rule: `flags & mask` and `flags&mask` are bit-and, `flags &mask` passes a reference.
 
 **Commas separate too.** Inside a tuple, items are separated by commas, and a literal brings commas of its own: `(1, (Point\ x = 1, y = 2))` — isolated, or its fields would read as the tuple's items.
 
-**A tuple index applies to one atom.** `pair.0` indexes `pair`. To index what a call returns, isolate the call: `let first = (f src).0` — in `f src.0`, the `.0` is `src`'s. That indexed group is itself several pieces, so passed as an argument it is isolated in turn: `show ((f src).0)`. Written `show (f src).0`, the index would apply to `show`'s result; Harsh refuses it and names the isolated form. An index in brackets follows the same rule: `(f src)[i]` indexes what `f src` returns.
+**A tuple index applies to one atom.** `pair.0` indexes `pair`. To index what a call returns, isolate the call: `let first = (f src).0` — in `f src.0`, the `.0` is `src`'s. Parentheses only group: `(f src).0` is one atom, the group with its index, so passed as an argument it needs nothing more — `show (f src).0` is `show(f(src).0)`. An index in brackets follows the same rule: `(f src)[i]` indexes what `f src` returns, and `g (f src)[i]` passes it.
 
 Rust needs none of this, because it separates arguments with commas. Harsh separates them with spaces, so where spaces separate, an argument of several tokens is isolated, and nowhere else.
 
-## 2.8 What you have met
+## 2.8 Precedence
+
+When an expression mixes several forms, which binds first? Rust's answer, operator for operator, with Harsh's own three forms placed among them: application by juxtaposition, the chain `<-`, and the pipes. From the tightest-binding to the loosest:
+
+| # | Level | Forms | Example, and what it means |
+|---|---|---|---|
+| 1 | **Atoms** | a literal, a name, a path `a.b`, anything in parentheses, a call with no arguments `f$`, an index `v[i]`, a tuple's item `t.0` | `f$` calls `f` with nothing |
+| 2 | **Application** | `f a b` — each argument an atom, or a prefix tight on an atom (`&x`, `-1`); anything else in parentheses | `f -1 &y (a + b)`: three arguments |
+| 3 | **Chain `<-`** | a field `x <- field`, a method `x <- m$` or `x <- m a b`, left to right | `T.new "s" <- run &mut p`: build, then call `run` on the result |
+| 4 | **`?`** | the whole call or chain before it | `x <- get i?`: the `?` is on what `get` returns |
+| 5 | **Prefix operators** at the head of an expression | `*`, `&`, `&mut`, `-`, `!` — each on the whole chain after it | `!x <- is_empty$`: not (`x` is empty) |
+| 6 | `as` | | `x <- ptr$ as usize + 1`: the cast, then the addition |
+| 7 | `*` `/` `%` | | |
+| 8 | `+` `-` | | `f a * 2 == g b`: two calls, a product, a comparison |
+| 9 | `<<` `>>` | | |
+| 10 | `&` | | |
+| 11 | `^` | | |
+| 12 | `\|` | | |
+| 13 | **Comparisons** | `==` `!=` `<` `>` `<=` `>=` — never chained | `x <- len$ >= y <- len$`: two lengths compared |
+| 14 | `&&`, then `\|\|` | | |
+| 15 | **Ranges** | `..` `..=` | `(1..=10) <- map f`: the range needs parentheses before a chain |
+| 16 | **Pipes** | `\|>` and `<\|` | `3 \|> double \|> double` |
+| 17 | **Assignment** | `=` `+=` `-=` … | |
+
+Two things follow from the table. A prefix at the head of an expression takes the whole chain after it, as in Rust: `&self <- items` is `&self.items`, `*counter <- lock$` is `*counter.lock()`, `-x <- abs$` is `-(x.abs())`. And a prefix that starts an argument takes only its atom, because the application binds first: `fun &x <- len$` is `fun(&x).len()`.
+
+**Spacing must agree with the table.** An operator is written tight on both sides, `n-1`, or spaced on both, `n - 1`, never on one side only. A tight operator looks as if it binds first, so its operands must be tight too: `fun x+1` is refused, because by the table it is `fun(x) + 1`; write `fun x + 1` or `fun (x+1)`, whichever you meant.
+
+**Parentheses are always allowed.** Where precedence decides but the reader might hesitate, isolate what goes together — it costs nothing, and it says what you meant to the next reader:
+
+```rust fragment
+let r = &(self <- items)      // the same as &self <- items, with the intent shown
+let n = (fun &x) <- len$      // the same as fun &x <- len$
+let a = -(x <- abs$)          // the same as -x <- abs$, Rust's well-known trap
+let s = 2 + (fun x) - 1       // the same as 2 + fun x - 1
+```
+
+`hrs fmt` keeps every pair you write. The Rust that `hrs` writes drops those Rust does not need, and `hrs-from`, converting Rust, writes only those Harsh needs. The appendix *Precedence* has the details: dereference through fields, the pipes' edges, and the traps.
+
+## 2.9 What you have met
 
 Immutability by default and `mut` to opt out; `&` and `&mut` on arguments; `Result` for operations that can fail and `match` to take it apart; `loop`, `break`, `continue`; enums; type annotations that tell `parse` what to produce. Each has a chapter. The next one starts with the smallest pieces: variables, types, functions, and control flow.
 
@@ -526,13 +584,13 @@ fn main$:
 ```rust harsh
 fn main$:
     // A tuple holds a fixed number of values of any types.
-    let pair: (i32, &str) = (1, "one")
-    let (n, name) = pair                 // destructure into two variables
+    let pair: ( i32, &str ) = ( 1, "one" )
+    let ( n, name ) = pair                 // destructure into two variables
     println! "{} is {}" n name
     println! "{} {}" pair.0 pair.1       // or index by position
 
     // An array holds a fixed number of values of one type, on the stack.
-    let days = ["mon", "tue", "wed"]
+    let days = [ "mon", "tue", "wed" ]
     let zeros = [0; 4]                   // four zeros
     println! "{} {} {}" (days[0]) (days <- len$) (zeros <- len$)
 ```
@@ -610,7 +668,7 @@ use std.collections.HashSet
 
 fn main$:
     let mut seen = HashSet.new$
-    for word in ["a", "b", "a"]:
+    for word in [ "a", "b", "a" ]:
         seen <- insert word
         ()
     println! "{} distinct" (seen <- len$)
@@ -695,11 +753,12 @@ fn main$:
         else:
             "small"
 
-    // ...or under the line that holds the `if`, when it opened mid-line
-    let label = if n > 10:
-        "big"
-    else:
-        "small"
+    // ...also when the `if` is a value: `hrs fmt` puts it on its own line
+    let label =
+        if n > 10:
+            "big"
+        else:
+            "small"
 
     let mut count = 0
     while count < 3: count += 1
@@ -714,11 +773,14 @@ i = 1
 odd many false small small 3
 ```
 
-> **Harsh —** Inline, the body follows the colon on the same line, and the arms of a `match` written on one line are separated by commas — the only place a comma separates arms, since on their own lines the line ending does that. An `else` answers the nearest `if` above it, and it may sit at the column of any line of that `if`: under the `if` itself, or under the `let` that holds it when the `if` opened on the `let`'s line. A `while` or `for` whose body is one statement takes the inline form as readily as an `if` does.
+> **Harsh —** Inline, the body follows the colon on the same line, and the arms of a `match` written on one line are separated by commas — the only place a comma separates arms, since on their own lines the line ending does that. An `else` answers the nearest `if` above it, and it sits under that `if`, whatever the nesting. An `if` that is a value — after `=`, `=>`, `return` or `break` — goes on its own line one unit in, its body one unit past it and its `else` under it; written by hand, `let label = if n > 10:` puts the body one unit past the `if` and the `else` under the `if` too. (An `else` under the `let`, the placement of brace languages, is refused since 0.11.0; `hrs fmt` moves it.) A `while` or `for` whose body is one statement takes the inline form as readily as an `if` does.
 
 ### Loops
 
 ```rust harsh
+fn half (n: u32) -> u32:
+    n / 2
+
 fn main$:
     // `loop` repeats until `break`, and `break` can carry the loop's value.
     let mut counter = 0
@@ -740,12 +802,16 @@ fn main$:
         n -= 1
     // `for` walks anything iterable: an array, a range.
 
-    let a = [10, 20, 30]
+    let a = [ 10, 20, 30 ]
 
     for x in a:
         println! "{}" x
 
     for i in (1..4) <- rev$:
+        println! "{}" i
+
+    // A bound that is a call is isolated, as an argument is.
+    for i in 0..(half 6):
         println! "{}" i
 ```
 
@@ -760,9 +826,12 @@ fn main$:
 3
 2
 1
+0
+1
+2
 ```
 
-`loop` with `break value` is how you compute something by repetition and hand it out — the loop is an expression too. `while` is what you expect. `for` is the loop you will write most: it walks an iterator, never an index, so it cannot run off the end of the array, and `1..4` is a *range* (1, 2, 3 — the end is excluded; `1..=4` would include it). `<- rev$` reverses it; ranges and arrays are both things you can iterate, which is chapter 13's topic.
+`loop` with `break value` is how you compute something by repetition and hand it out — the loop is an expression too. `while` is what you expect. `for` is the loop you will write most: it walks an iterator, never an index, so it cannot run off the end of the array, and `1..4` is a *range* (1, 2, 3 — the end is excluded; `1..=4` would include it). `<- rev$` reverses it; ranges and arrays are both things you can iterate, which is chapter 13's topic. A bound that is a call is isolated in parentheses, as an argument is: `0..(half 6)`.
 
 ## 3.6 What you have
 
@@ -951,13 +1020,13 @@ yours hello
 This is correct and it is also tedious. A function that only wants to *look* at a `String` — measure it, say — has to give it back or the caller loses it, and giving it back means returning it alongside the real answer:
 
 ```rust harsh
-fn calculate_length s: String -> (String, usize):
+fn calculate_length s: String -> ( String, usize ):
     let length = s <- len$
-    (s, length)                   // hand the String back along with the answer
+    ( s, length )                   // hand the String back along with the answer
 
 fn main$:
     let s1 = String.from "hello"
-    let (s2, len) = calculate_length s1
+    let ( s2, len ) = calculate_length s1
     println! "the length of '{}' is {}" s2 len
 ```
 
@@ -1172,7 +1241,7 @@ A **slice** is a reference to a contiguous part of a collection rather than the 
 fn first_word s: &String -> usize:
     let bytes = s <- as_bytes$
 
-    for (i, &item) in bytes <- iter$ <- enumerate$:
+    for ( i, &item ) in bytes <- iter$ <- enumerate$:
         if item == b' ':
             return i
 
@@ -1220,7 +1289,7 @@ Now `first_word` can return the word itself, tied to the string it came from:
 fn first_word s: &str -> &str:
     let bytes = s <- as_bytes$
 
-    for (i, &item) in bytes <- iter$ <- enumerate$:
+    for ( i, &item ) in bytes <- iter$ <- enumerate$:
         if item == b' ':
             return &s[0..i]
 
@@ -1250,7 +1319,7 @@ And now the bug from the start of the section is caught, by the borrowing rule w
 fn first_word s: &str -> &str:
     let bytes = s <- as_bytes$
 
-    for (i, &item) in bytes <- iter$ <- enumerate$:
+    for ( i, &item ) in bytes <- iter$ <- enumerate$:
         if item == b' ':
             return &s[0..i]
 
@@ -1283,7 +1352,7 @@ Slices are not only for strings. Part of an array is `&[i32]`, a slice of intege
 
 ```rust harsh
 fn main$:
-    let a = [1, 2, 3, 4, 5]
+    let a = [ 1, 2, 3, 4, 5 ]
     let middle: &[i32] = &a[1..4]
     println! "{:?}" middle
     println! "{}" (middle <- len$)
@@ -1394,8 +1463,7 @@ fn main$:
     cards <- push (Card\ id = 2, title = String.from "Review")
     cards <- push (Card\
                        id = 3
-                       title = String.from "Publish"
-                  )
+                       title = String.from "Publish")
     let spare = Some (Card\ id = 4, title = String.from "Spare")
     match first (&cards)\
         Ok card => println! "first: {} {}" (card <- id) (card <- title)
@@ -1613,11 +1681,11 @@ The area of the rectangle is 1500 square pixels.
 It works, and `area` takes two parameters that are related — they are one rectangle's width and height — without saying so. Group them in a tuple:
 
 ```rust harsh
-fn area dimensions: (u32, u32) -> u32:
+fn area dimensions: ( u32, u32 ) -> u32:
     dimensions.0 * dimensions.1
 
 fn main$:
-    let rect1 = (30, 50)
+    let rect1 = ( 30, 50 )
     println!
         "The area of the rectangle is {} square pixels."
         (area rect1)
@@ -1881,12 +1949,10 @@ impl Message
 
 fn main$:
     let msgs =
-        [
-            Message.Quit,
-            (Message.Move\ x = 1, y = 2),
-            (Message.Write (String.from "hi")),
-            (Message.ChangeColor 0 160 255),
-        ]
+        [ Message.Quit,
+          (Message.Move\ x = 1, y = 2),
+          (Message.Write (String.from "hi")),
+          (Message.ChangeColor 0 160 255), ]
 
     for m in &msgs:
         m <- call$
@@ -2093,7 +2159,7 @@ fn move_player spaces: u8:
     println! "move {} spaces" spaces
 
 fn main$:
-    for dice_roll in [3, 7, 4]:
+    for dice_roll in [ 3, 7, 4 ]:
         match dice_roll\
             3 => add_fancy_hat$
             7 => remove_fancy_hat$
@@ -2156,7 +2222,10 @@ enum Coin
     Quarter UsState
 
 fn main$:
-    let coins = [Coin.Penny, (Coin.Quarter UsState.Alabama), Coin.Penny]
+    let coins =
+        [ Coin.Penny,
+          (Coin.Quarter UsState.Alabama),
+          Coin.Penny ]
     let mut count = 0
 
     for coin in coins:
@@ -2547,8 +2616,8 @@ added to waitlist
 Several imports from one place can share their prefix:
 
 ```rust harsh
-use std.(cmp.Ordering, collections.HashMap)   // two paths sharing a prefix
-use std.io.(self, Write)                      // the module itself, and one item from it
+use std.( cmp.Ordering, collections.HashMap )   // two paths sharing a prefix
+use std.io.( self, Write )                      // the module itself, and one item from it
 use std.collections.*                         // everything: the glob, for tests and preludes
 
 fn main$:
@@ -2680,7 +2749,7 @@ fn main$:
 
 ```text
 None
-thread 'main' (16438) panicked at vec_index_panic.hrs:7:
+thread 'main' (8171) panicked at vec_index_panic.hrs:7:
 index out of bounds: the len is 5 but the index is 100
 ```
 
@@ -2900,7 +2969,7 @@ fn main$:
     let mut pairs: Vec<_> = scores <- iter$ <- collect$
     pairs <- sort$                        // a HashMap has no order; sort to print
 
-    for (key, value) in pairs:
+    for ( key, value ) in pairs:
         println! "{key}: {value}"
 ```
 
@@ -3012,7 +3081,7 @@ fn main$:
 
 ```text
 about to fail
-thread 'main' (16627) panicked at panic.hrs:4:
+thread 'main' (8359) panicked at panic.hrs:4:
 crash and burn
 ```
 
@@ -3028,7 +3097,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (16643) panicked at panic_index.hrs:4:
+thread 'main' (8375) panicked at panic_index.hrs:4:
 index out of bounds: the len is 3 but the index is 99
 ```
 
@@ -3061,7 +3130,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (16659) panicked at result_match.hrs:10:
+thread 'main' (8391) panicked at result_match.hrs:10:
 Problem opening the file: Os { code: 2, kind: NotFound, message: "No such file or directory" }
 ```
 
@@ -3110,7 +3179,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (16691) panicked at unwrap_expect.hrs:5:
+thread 'main' (8423) panicked at unwrap_expect.hrs:5:
 called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
 ```
 
@@ -3128,7 +3197,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (16707) panicked at expect.hrs:7:
+thread 'main' (8439) panicked at expect.hrs:7:
 hello.txt should be included in this project: Os { code: 2, kind: NotFound, message: "No such file or directory" }
 ```
 
@@ -3140,7 +3209,7 @@ The usual answer is that the function that hit the error is not the one that kno
 
 ```rust harsh
 use std.fs.File
-use std.io.(self, Read)
+use std.io.( self, Read )
 
 fn read_username_from_file$ -> Result<String, io.Error>:
     let username_file_result = File.open "hello.txt"
@@ -3174,7 +3243,7 @@ The function returns `Result<String, io.Error>`; each step that can fail is matc
 
 ```rust harsh
 use std.fs.File
-use std.io.(self, Read)
+use std.io.( self, Read )
 
 fn read_username_from_file$ -> Result<String, io.Error>:
     let mut username = String.new$
@@ -3296,7 +3365,7 @@ fn main$:
 
 ```text
 50
-thread 'main' (16801) panicked at guess_validate.hrs:9:
+thread 'main' (8533) panicked at guess_validate.hrs:9:
 Guess value must be between 1 and 100, got 200.
 ```
 
@@ -3338,8 +3407,8 @@ fn largest_char list: &[char] -> &char:
     largest
 
 fn main$:
-    println! "{}" (largest_i32 (&[34, 50, 25, 100, 65]))
-    println! "{}" (largest_char (&['y', 'm', 'a', 'q']))
+    println! "{}" (largest_i32 (&[ 34, 50, 25, 100, 65 ]))
+    println! "{}" (largest_char (&[ 'y', 'm', 'a', 'q' ]))
 ```
 
 ```text
@@ -3360,7 +3429,7 @@ fn largest<T> list: &[T] -> &T:
     largest
 
 fn main$:
-    println! "{}" (largest (&[34, 50, 25, 100, 65]))
+    println! "{}" (largest (&[ 34, 50, 25, 100, 65 ]))
 ```
 
 ```text
@@ -3387,8 +3456,8 @@ fn largest<T: PartialOrd> list: &[T] -> &T:
     largest
 
 fn main$:
-    println! "{}" (largest (&[34, 50, 25, 100, 65]))
-    println! "{}" (largest (&['y', 'm', 'a', 'q']))
+    println! "{}" (largest (&[ 34, 50, 25, 100, 65 ]))
+    println! "{}" (largest (&[ 'y', 'm', 'a', 'q' ]))
 ```
 
 ```text
@@ -3796,7 +3865,7 @@ If every reference needed a written lifetime the language would be unusable, so 
 fn first_word s: &str -> &str:
     let bytes = s <- as_bytes$
 
-    for (i, &item) in bytes <- iter$ <- enumerate$:
+    for ( i, &item ) in bytes <- iter$ <- enumerate$:
         if item == b' ':
             return &s[0..i]
 
@@ -3900,7 +3969,7 @@ test tests::another ... FAILED
 test tests::exploration ... ok
 failures:
 ---- tests::another stdout ----
-thread 'tests::another' (17083) panicked at failing.hrs:11:
+thread 'tests::another' (8815) panicked at failing.hrs:11:
 Make this test fail
 failures:
     tests::another
@@ -3972,7 +4041,7 @@ running 1 test
 test tests::it_adds_two ... FAILED
 failures:
 ---- tests::it_adds_two stdout ----
-thread 'tests::it_adds_two' (17119) panicked at assert_eq_fail.hrs:13:
+thread 'tests::it_adds_two' (8851) panicked at assert_eq_fail.hrs:13:
 assertion `left == right` failed
   left: 5
  right: 4
@@ -4009,7 +4078,7 @@ running 1 test
 test tests::greeting_contains_name ... FAILED
 failures:
 ---- tests::greeting_contains_name stdout ----
-thread 'tests::greeting_contains_name' (17136) panicked at custom_message.hrs:13:
+thread 'tests::greeting_contains_name' (8868) panicked at custom_message.hrs:13:
 Greeting did not contain name, value was `Hello!`
 failures:
     tests::greeting_contains_name
@@ -4286,7 +4355,7 @@ fn main$:
 ```text
 $ cargo run
 
-thread 'main' (17253) panicked at src/main.hrs:13:
+thread 'main' (8990) panicked at src/main.hrs:13:
 not enough arguments
 ```
 
@@ -5161,11 +5230,9 @@ struct Rectangle
 
 fn main$:
     let mut list =
-        [
-            (Rectangle\ width = 10, height = 1),
-            (Rectangle\ width = 3, height = 5),
-            (Rectangle\ width = 7, height = 12),
-        ]
+        [ (Rectangle\ width = 10, height = 1),
+          (Rectangle\ width = 3, height = 5),
+          (Rectangle\ width = 7, height = 12), ]
 
     list <- sort_by_key (|r| r <- width)
     println! "{list:#?}"
@@ -5198,10 +5265,8 @@ struct Rectangle
 
 fn main$:
     let mut list =
-        [
-            (Rectangle\ width = 10, height = 1),
-            (Rectangle\ width = 3, height = 5),
-        ]
+        [ (Rectangle\ width = 10, height = 1),
+          (Rectangle\ width = 3, height = 5), ]
 
     let mut sort_operations = vec!$
     let value = String.from "closure called"
@@ -5215,17 +5280,17 @@ fn main$:
 
 ```text
 error[E0507]: cannot move out of `value`, a captured variable in an `FnMut` closure
-  --> fn_once_err.hrs:17:33
+  --> fn_once_err.hrs:15:33
    |
-14 |     let value = String.from "closure called"
+12 |     let value = String.from "closure called"
    |         ----- captured outer variable
    |                 ----------------------------- move occurs because `value` has type `String`, which does not implement the `Copy` trait
-16 |     list <- sort_by_key |r|:
+14 |     list <- sort_by_key |r|:
    |                         --- captured by this `FnMut` closure
-17 |         sort_operations <- push value       // moves `value` out: can only happen once
+15 |         sort_operations <- push value       // moves `value` out: can only happen once
    |                                 ^^^^^ `value` is moved here
    = help: `Fn` and `FnMut` closures require captured values to be able to be consumed multiple times, but `FnOnce` closures may consume them only once
-   = help: consider cloning the value if the performance cost is acceptable (hrs 17:38)
+   = help: consider cloning the value if the performance cost is acceptable (hrs 15:38)
 ```
 
 The closure pushes `value` — a `String`, moved out of the capture — onto a vector. That can happen once, so the closure is `FnOnce` only, and `sort_by_key` needs to call it many times; the error names both facts. Mutating a capture *without* moving it is fine:
@@ -5238,11 +5303,9 @@ struct Rectangle
 
 fn main$:
     let mut list =
-        [
-            (Rectangle\ width = 10, height = 1),
-            (Rectangle\ width = 3, height = 5),
-            (Rectangle\ width = 7, height = 12),
-        ]
+        [ (Rectangle\ width = 10, height = 1),
+          (Rectangle\ width = 3, height = 5),
+          (Rectangle\ width = 7, height = 12), ]
 
     let mut num_sort_operations = 0
 
@@ -5336,7 +5399,26 @@ fn main$:
 [2, 3, 4]
 ```
 
-`map (|x| x + 1)` yields each item plus one; `collect$` at the end consumes the result. That last step is not optional:
+`map (|x| x + 1)` yields each item plus one; `collect$` at the end consumes the result.
+
+> **Harsh —** A closure that only applies one operator has a short form, the *section*: the operator and one operand between bars, `||+ 1||` for `|x| x + 1`. With the operand first, the parameter goes last: `||10 -||` is `|x| 10 - x`. A section is one atom, so it needs no parentheses as an argument.
+
+```rust harsh
+fn main$:
+    let v1: Vec<i32> = vec! 1 2 3
+    let plus_one: Vec<i32> = v1 <- iter$ <- map ||+ 1|| <- collect$       // |x| x + 1
+    let from_ten: Vec<i32> = v1 <- iter$ <- map ||10 -|| <- collect$      // |x| 10 - x
+    let big: Vec<bool> = v1 <- into_iter$ <- map ||> 1|| <- collect$      // |x| x > 1
+    println! "{plus_one:?} {from_ten:?} {big:?}"
+```
+
+```text
+[2, 3, 4] [9, 8, 7] [false, true, true]
+```
+
+The bars are tight against what they hold, which tells a section from `|| -1`, a closure that takes nothing and returns `-1`. Parentheses never make a section: in Harsh they only group, so `(-1)` is the number `-1`. Written `(- 1)` it is refused: a unary minus stands against what it negates, so the space can never make you think of a section.
+
+The last step of a chain, the consumer, is not optional:
 
 ```rust harsh
 fn main$:
@@ -5394,7 +5476,13 @@ Adaptors compose, and this is where the chain layout matters:
 
 ```rust harsh
 fn main$:
-    let words = ["apple", "banana", "cherry", "date", "elderberry", "fig"]
+    let words =
+        [ "apple",
+          "banana",
+          "cherry",
+          "date",
+          "elderberry",
+          "fig" ]
 
     let long_upper: Vec<String> =
         words <- iter$
@@ -5416,7 +5504,7 @@ fn main$:
     let any_fig = words <- iter$ <- any (|&w| w == "fig")
     println! "{any_fig}"
 
-    for (i, w) in words <- iter$
+    for ( i, w ) in words <- iter$
         <- enumerate$
         <- skip 4:
         println! "{i}: {w}"
@@ -5439,7 +5527,7 @@ The layout has one rule for chains, and the formatter applies it, so you rarely 
 
 ```rust harsh
 fn main$:
-    let words = ["apple", "banana", "cherry", "date"]
+    let words = [ "apple", "banana", "cherry", "date" ]
 
     // one or two links: on the line, when the line fits
     let n = words <- len$
@@ -5455,11 +5543,9 @@ fn main$:
     // beneath its parameters, the `)` on its own line at the closure's column
     let lengths: Vec<usize> =
         words <- iter$
-              <- map (
-                     |w|:
-                         let l = w <- len$
-                         l * 2
-                 )
+              <- map (|w|:
+                          let l = w <- len$
+                          l * 2)
               <- collect$
 
     println! "{n} {first:?} {caps:?} {lengths:?}"
@@ -5845,9 +5931,46 @@ fn main$:
 
 `|p| discount 0.2 (*p)` names `p` twice to say what `0.2 |> discount` says once. When the closure transforms its argument on the way in — `p + 5.0` — it is doing work the pipe cannot, and it stays. That is the whole rule: reach for a partial when the argument passes through untouched, and a closure when it does not.
 
-## 14.7 What you have
+## 14.7 Composition
 
-`|>` hands the values on its left to the function on its right; `<|` hands the values on its right to the function on its left. Each side of a pipe is a list of atoms, so anything with an operator in it — a chain, an `&`, a closure — is isolated first. Give a function fewer values than it takes and the rest are deferred: `|>` fills from the left, `<|` from the right, both at once leave a hole in the middle, and the result is a closure over what was not filled — a value to bind, pass to `map` or `filter`, or return. Give it more and Harsh refuses. Harsh counts the parameters of the functions in your project; for functions it cannot see, a pipe is a plain call.
+A pipe needs the value: `x |> f |> g` is `g(f(x))`. To make the new function itself, before any value exists, compose. `f <<| g` is "f after g", the mathematical `f ∘ g`: g runs first. `g |>> f` is the same function written in the pipes' order. `•` (U+2022, the bullet: **Option + 8** on a Mac, **Alt + 7** on Windows) is `<<|` too, the quick way to type it; and `∘` (U+2218, the ring operator) is accepted as well, the form a ligature font may draw for either. The degree sign `°` is not composition, and Harsh says so:
+
+```rust harsh
+fn trim (s: &str) -> String:
+    s <- trim$ <- to_string$
+
+fn shout (s: String) -> String:
+    s <- to_uppercase$
+
+fn exclaim (s: String) -> String:
+    format! "{s}!"
+
+fn main$:
+    // f <<| g is "f after g": g runs first, as in mathematics.
+    let loud = exclaim <<| shout <<| trim
+    // g |>> f is the same function in the pipes' order.
+    let loud2 = trim |>> shout |>> exclaim
+    // • (Option-8 on a Mac) is <<| too; so is ∘, where it can be typed.
+    let loud3 = exclaim • shout • trim
+    let words = vec! "  hi " " ho"
+    let all: Vec<String> =
+        words <- into_iter$
+              <- map (exclaim <<| shout <<| trim)
+              <- collect$
+    println! "{} {} {} {:?}" (loud "  hey ") (loud2 "yo") (loud3 " ok") all
+```
+
+```text
+HEY! YO! OK! ["HI!", "HO!"]
+```
+
+The result is a function like any other: bind it, or pass it straight to `map`. A chain reads one way, so `exclaim <<| shout <<| trim` runs `trim`, then `shout`, then `exclaim`; mixing `<<|` and `|>>` in one chain is refused. Each side is one atom, so a partial is isolated, `(5 |> add) <<| g`.
+
+The pipes cannot compose: `f |> g` hands the function `f` to `g`, which is what `f |> apply_twice` must mean when `apply_twice` takes a function. That is why composition has its own operators. Without them, it is a closure: `|x| x |> trim |> shout |> exclaim`.
+
+## 14.8 What you have
+
+`|>` hands the values on its left to the function on its right; `<|` hands the values on its right to the function on its left. `<<|` (or `∘`) and `|>>` compose two functions into a third, with no value yet. Each side of a pipe is a list of atoms, so anything with an operator in it — a chain, an `&`, a closure — is isolated first. Give a function fewer values than it takes and the rest are deferred: `|>` fills from the left, `<|` from the right, both at once leave a hole in the middle, and the result is a closure over what was not filled — a value to bind, pass to `map` or `filter`, or return. Give it more and Harsh refuses. Harsh counts the parameters of the functions in your project; for functions it cannot see, a pipe is a plain call.
 
 Next: generator comprehensions — building a collection by saying what goes in it.
 
@@ -5866,7 +5989,7 @@ fn main$:
     println! "{squares:?}"
 
     // Any pattern a `for` accepts, any iterable.
-    let pairs = vec! ("ada", 36) ("alan", 41)
+    let pairs = vec! ("ada", 36) ( "alan", 41 )
     let names: Vec<String> = (g~ (name <- to_uppercase$) for (name, _) in pairs) <- collect$
     println! "{names:?}"
 ```
@@ -5889,7 +6012,7 @@ fn main$:
     println! "{picked:?}"
 
     // A condition sees every name bound so far: `y > x` uses both.
-    let rising: Vec<(i32, i32)> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
+    let rising: Vec<( i32, i32 )> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
     println! "{rising:?}"
 ```
 
@@ -5907,7 +6030,7 @@ Each `if` belongs to the `for` it follows. That is the one rule of the syntax, a
 ```rust harsh
 fn main$:
     // Three `for`s: every right triangle with sides under 30.
-    let triangles: Vec<(u32, u32, u32)> =
+    let triangles: Vec<( u32, u32, u32 )> =
         (g~ (a, b, c)
             for a in 1..30
             for b in a..30
@@ -6026,7 +6149,7 @@ fn main$:
 ## 15.6 Collecting: `list~`, `set~`, `dict~`
 
 ```rust harsh
-use std.collections.(HashMap, HashSet)
+use std.collections.( HashMap, HashSet )
 
 fn main$:
     // The shorthands collect: a Vec, a HashSet, a HashMap.
@@ -6270,7 +6393,7 @@ hrs_std = "0.1"
 `src/main.hrs`
 
 ```rust harsh
-use hrs_std.(UniformScaling, I)
+use hrs_std.( UniformScaling, I )
 
 fn main$:
     let a = m~ [1 2; 3 4]
@@ -6390,10 +6513,11 @@ fn main$:
     let x = a <- solve (&b)
     println! "x = {:.1} {:.1}" x[0] x[1]
     // Not sure: the caller decides what a failure means.
-    for m in [&a, &flat]:
+    for m in [ &a, &flat ]:
         match m <- try_solve (&b)\
             Ok x => println! "solved: {:.1} {:.1}" x[0] x[1]
-            Err LinAlgError.Singular => println! "no single solution: the matrix is singular"
+            Err LinAlgError.Singular =>
+                println! "no single solution: the matrix is singular"
             Err e => println! "{e}"
     let short = v~ [1.0, 2.0, 3.0]
     if let Err e = a <- try_solve (&short):
@@ -6426,7 +6550,7 @@ use hrs_std.Matrix
 
 fn main$:
     // Hours studied, and the score each student got.
-    let hours = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let hours = [ 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 ]
     let score = v~ [52.0, 55.0, 61.0, 64.0, 70.0, 73.0]
 
     // The design matrix, one row per student: a 1 for the intercept,
@@ -6444,30 +6568,9 @@ fn main$:
 
 ```text
 $ hrs run
-warning[unused_parens]: unnecessary parentheses around closure body
-  --> /tmp/harsh-book/16_matrices_regression/src/main.hrs:10:38
-   |
-10 |     let x = Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
-   |                                      ^
-12 |     // Julia's `β = X \ y`: for a tall matrix, the least-squares fit.
-   |         ^
-   = note: in the expansion of `hrs_std.g~` called at /tmp/harsh-book/16_matrices_regression/src/main.hrs:12:56
-12 |     // Julia's `β = X \ y`: for a tall matrix, the least-squares fit.
-   = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
-   = help: remove these parentheses (hrs 10:38)
-
-warning[unused_parens]: unnecessary parentheses around closure body
-  --> /tmp/harsh-book/16_matrices_regression/src/main.hrs:10:37
-   |
-10 |     let x = Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
-   |                                     ^
-   |                                                ^
-   = help: remove these parentheses (hrs 10:37)
-
 score = 47.20 + 4.37 × hours
 residual 1.76
 7 hours: 77.8
-hrs: 0 error(s), 2 warning(s)
 ```
 
 This is linear regression: a straight line through data that does not lie on one. Given students' hours and scores, find the intercept and slope that fit best.
@@ -6622,7 +6725,7 @@ fn main$:
 
 ```text
 $ hrs run
-thread 'main' (18853) panicked at src/main.hrs:4:20:
+thread 'main' (10664) panicked at src/main.hrs:4:20:
 DimensionMismatch: matrix A has dimensions (2, 3), matrix B has dimensions (2, 3)
 ```
 
@@ -6685,9 +6788,9 @@ $ hrs test
    Doc-tests my_crate
 
 running 1 test
-test src/lib.rs - add_one (line 10) ... ok
+test src/lib.rs - add_one (line 9) ... ok
 
-test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
 ```
 
 `cargo doc --open` renders every `///` and `//!` in the crate as HTML, with the Markdown inside them — headings, code blocks, links — laid out. The conventional sections are `# Examples`, `# Panics` (when the function can), `# Errors` (what `Err`s it returns) and `# Safety` (for `unsafe` functions). The example in the `///` is Harsh, like everything else in the file, and `cargo test` *runs it* — every code block in a doc comment is a test, so documentation cannot drift from the code without failing the build.
@@ -6726,9 +6829,11 @@ pub mod utils
 
     /// Combines two primary colors in equal amounts to create a secondary color.
     pub fn mix (c1: PrimaryColor) (c2: PrimaryColor) -> SecondaryColor:
-        match (c1, c2)\
-            (PrimaryColor.Red, PrimaryColor.Yellow) | (PrimaryColor.Yellow, PrimaryColor.Red) => SecondaryColor.Orange
-            (PrimaryColor.Yellow, PrimaryColor.Blue) | (PrimaryColor.Blue, PrimaryColor.Yellow) => SecondaryColor.Green
+        match ( c1, c2 )\
+            ( PrimaryColor.Red, PrimaryColor.Yellow ) | ( PrimaryColor.Yellow, PrimaryColor.Red ) =>
+                SecondaryColor.Orange
+            ( PrimaryColor.Yellow, PrimaryColor.Blue ) | ( PrimaryColor.Blue, PrimaryColor.Yellow ) =>
+                SecondaryColor.Green
             _ => SecondaryColor.Purple
 
 fn main$:
@@ -6906,7 +7011,7 @@ enum List
     Cons i32 (Box<List>)
     Nil
 
-use List.(Cons, Nil)
+use List.( Cons, Nil )
 
 fn main$:
     let list =
@@ -7007,7 +7112,7 @@ enum List
     Cons i32 (Rc<List>)
     Nil
 
-use List.(Cons, Nil)
+use List.( Cons, Nil )
 use std.rc.Rc
 
 fn main$:
@@ -7073,7 +7178,7 @@ enum List
     Cons (Rc<RefCell<i32>>) (Rc<List>)
     Nil
 
-use List.(Cons, Nil)
+use List.( Cons, Nil )
 
 fn main$:
     let value = Rc.new (RefCell.new 5)
@@ -7108,7 +7213,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (19144) panicked at refcell_panic.hrs:7:
+thread 'main' (10959) panicked at refcell_panic.hrs:7:
 RefCell already borrowed
 ```
 
@@ -7120,7 +7225,7 @@ Two `borrow_mut$` guards alive at once is exactly what the compiler forbids for 
 
 ```rust harsh
 use std.cell.RefCell
-use std.rc.(Rc, Weak)
+use std.rc.( Rc, Weak )
 
 #[derive Debug]
 struct Node
@@ -7133,8 +7238,7 @@ fn main$:
         Rc.new (Node\
                     value = 3
                     parent = RefCell.new (Weak.new$)
-                    children = RefCell.new (vec!$)
-               )
+                    children = RefCell.new (vec!$))
     println!
         "leaf strong = {}, weak = {}"
         (Rc.strong_count (&leaf))
@@ -7145,8 +7249,7 @@ fn main$:
             Rc.new (Node\
                         value = 5
                         parent = RefCell.new (Weak.new$)
-                        children = RefCell.new (vec! (Rc.clone (&leaf)))
-                   )
+                        children = RefCell.new (vec! (Rc.clone (&leaf))))
         *leaf <- parent <- borrow_mut$ = Rc.downgrade (&branch)
         println!
             "branch strong = {}, weak = {}"
@@ -7273,7 +7376,7 @@ use std.sync.mpsc
 use std.thread
 
 fn main$:
-    let (tx, rx) = mpsc.channel$
+    let ( tx, rx ) = mpsc.channel$
 
     thread.spawn move ||:
         let val = String.from "hi"
@@ -7296,7 +7399,7 @@ use std.sync.mpsc
 use std.thread
 
 fn main$:
-    let (tx, rx) = mpsc.channel$
+    let ( tx, rx ) = mpsc.channel$
 
     thread.spawn move ||:
         let val = String.from "hi"
@@ -7329,16 +7432,16 @@ use std.thread
 use std.time.Duration
 
 fn main$:
-    let (tx, rx) = mpsc.channel$
+    let ( tx, rx ) = mpsc.channel$
     let tx1 = tx <- clone$
 
     thread.spawn move ||:
-        for val in ["hi", "from", "the", "thread"]:
+        for val in [ "hi", "from", "the", "thread" ]:
             tx1 <- send (String.from val) <- unwrap$
             thread.sleep (Duration.from_millis 1)
 
     thread.spawn move ||:
-        for val in ["more", "messages", "for", "you"]:
+        for val in [ "more", "messages", "for", "you" ]:
             tx <- send (String.from val) <- unwrap$
             thread.sleep (Duration.from_millis 1)
 
@@ -7419,7 +7522,7 @@ error[E0277]: `Rc<std::sync::Mutex<i32>>` cannot be sent between threads safely
 Refused. `Rc` counts references without any synchronisation — two threads incrementing the count at once would corrupt it — and so `Rc<T>` is not `Send`, and `spawn` requires `Send`. The type system knows which types are safe to move across threads, and this one is not. The thread-safe reference count is `Arc`, *atomic* `Rc`, with the same API:
 
 ```rust harsh
-use std.sync.(Arc, Mutex)
+use std.sync.( Arc, Mutex )
 use std.thread
 
 fn main$:
@@ -7478,7 +7581,7 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 `src/main.hrs`
 
 ```rust harsh
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 async fn say_hello name: &str -> String:
     sleep (Duration.from_millis 10) <- await     // yields to the runtime, does not block a thread
@@ -7513,7 +7616,7 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 `src/main.hrs`
 
 ```rust harsh
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 #[tokio.main (flavor = "current_thread")]
 async fn main$:
@@ -7554,7 +7657,7 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 `src/main.hrs`
 
 ```rust harsh
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 #[tokio.main (flavor = "current_thread")]
 async fn main$:
@@ -7598,15 +7701,15 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 
 ```rust harsh
 use tokio.sync.mpsc
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 #[tokio.main (flavor = "current_thread")]
 async fn main$:
-    let (tx, mut rx) = mpsc.unbounded_channel$
+    let ( tx, mut rx ) = mpsc.unbounded_channel$
     let tx1 = tx <- clone$
 
     let tx1_fut = async move:
-        for val in ["hi", "from", "the", "future"]:
+        for val in [ "hi", "from", "the", "future" ]:
             tx1 <- send (String.from val) <- unwrap$
             sleep (Duration.from_millis 5) <- await
 
@@ -7615,7 +7718,7 @@ async fn main$:
             println! "received '{value}'"
 
     let tx_fut = async move:
-        for val in ["more", "messages", "for", "you"]:
+        for val in [ "more", "messages", "for", "you" ]:
             tx <- send (String.from val) <- unwrap$
             sleep (Duration.from_millis 5) <- await
 
@@ -7651,7 +7754,7 @@ tokio = { version = "1.40", features = ["rt", "macros", "time", "sync"] }
 `src/main.hrs`
 
 ```rust harsh
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 async fn slow name: &str -> &str:
     sleep (Duration.from_millis 50) <- await
@@ -8084,7 +8187,8 @@ fn main$:
     else if is_tuesday:
         println! "Tuesday is green day!"
     else if let Ok age = age:
-        if age > 30: println! "Using purple as the background color" else: println! "Using orange"
+        if age > 30: println! "Using purple as the background color"
+        else: println! "Using orange"
     else:
         println! "Using blue as the background color"
     // while let
@@ -8097,18 +8201,18 @@ fn main$:
 
     let v = vec! 'a' 'b' 'c'
 
-    for (index, value) in v <- iter$ <- enumerate$:
+    for ( index, value ) in v <- iter$ <- enumerate$:
         println! "{value} is at index {index}"
     // let
 
-    let (a, b, c) = (1, 2, 3)
+    let ( a, b, c ) = ( 1, 2, 3 )
     println! "{a} {b} {c}"
 
     // function parameters
-    fn print_coordinates (&(x, y): &(i32, i32)):
+    fn print_coordinates (&( x, y ): &( i32, i32 )):
         println! "Current location: ({x}, {y})"
 
-    print_coordinates (&(3, 5))
+    print_coordinates (&( 3, 5 ))
 ```
 
 ```text
@@ -8237,24 +8341,28 @@ fn main$:
         Point\ x, y => println! "On neither axis: ({x}, {y})"
 
     let msgs =
-        [
-            Message.Quit,
-            (Message.Move\ x = 1, y = 2),
-            (Message.Write (String.from "hi")),
-            (Message.ChangeColor (Color.Hsv 0 160 255)),
-        ]
+        [ Message.Quit,
+          (Message.Move\ x = 1, y = 2),
+          (Message.Write (String.from "hi")),
+          (Message.ChangeColor (Color.Hsv 0 160 255)), ]
 
     for msg in msgs:
         match msg\
-            Message.Quit => println! "The Quit variant has no data to destructure."
-            Message.Move\ x, y => println! "Move in the x direction {x} and in the y direction {y}"
+            Message.Quit =>
+                println! "The Quit variant has no data to destructure."
+            Message.Move\ x, y =>
+                println! "Move in the x direction {x} and in the y direction {y}"
             Message.Write text => println! "Text message: {text}"
-            Message.ChangeColor (Color.Rgb r g b) => println! "Change color to red {r}, green {g}, blue {b}"
-            Message.ChangeColor (Color.Hsv h s v) => println! "Change color to hue {h}, saturation {s}, value {v}"
+            Message.ChangeColor (Color.Rgb r g b) =>
+                println! "Change color to red {r}, green {g}, blue {b}"
+            Message.ChangeColor (Color.Hsv h s v) =>
+                println! "Change color to hue {h}, saturation {s}, value {v}"
 
     // nested, all at once
 
-    let ((feet, inches), Point\ x, y) = ((3, 10), Point\ x = 3, y = -10)
+    let ( ( feet, inches ), (Point\ x, y) ) =
+        ( ( 3, 10 ),
+          (Point\ x = 3, y = -10) )
     println! "{feet} {inches} {x} {y}"
 ```
 
@@ -8284,16 +8392,18 @@ fn main$:
     let mut setting_value = Some 5
     let new_setting_value = Some 10
 
-    match (setting_value, new_setting_value)\
-        (Some _, Some _) => println! "Can't overwrite an existing customized value"
+    match ( setting_value, new_setting_value )\
+        ( Some _, Some _ ) =>
+            println! "Can't overwrite an existing customized value"
         _ => setting_value = new_setting_value
 
     println! "setting is {setting_value:?}"
 
-    let numbers = (2, 4, 8, 16, 32)
+    let numbers = ( 2, 4, 8, 16, 32 )
 
     match numbers\
-        (first, _, third, _, fifth) => println! "Some numbers: {first}, {third}, {fifth}"
+        ( first, _, third, _, fifth ) =>
+            println! "Some numbers: {first}, {third}, {fifth}"
     // `_x` binds and silences the warning; `_` does not bind at all
 
     let s = Some (String.from "Hello!")
@@ -8319,7 +8429,7 @@ fn main$:
         Point\ x, .. => println! "x is {x}"
 
     match numbers\
-        (first, .., last) => println! "Some numbers: {first}, {last}"
+        ( first, .., last ) => println! "Some numbers: {first}, {last}"
 ```
 
 ```text
@@ -8372,8 +8482,10 @@ fn main$:
     let msg = Message.Hello\ id = 5
 
     match msg\
-        Message.Hello\ id: id_variable @ 3..=7 => println! "Found an id in range: {id_variable}"
-        Message.Hello\ id: 10..=12 => println! "Found an id in another range"
+        Message.Hello\ id: id_variable @ 3..=7 =>
+            println! "Found an id in range: {id_variable}"
+        Message.Hello\ id: 10..=12 =>
+            println! "Found an id in another range"
         Message.Hello\ id => println! "Found some other id: {id}"
 ```
 
@@ -8429,22 +8541,23 @@ unsafe fn dangerous$:
 
 // A safe function wrapping unsafe code: the contract is checked, then trusted.
 
-fn split_at_mut (values: &mut [i32]) (mid: usize) -> (&mut [i32], &mut [i32]):
+fn split_at_mut (values: &mut [i32]) (mid: usize) -> ( &mut [i32], &mut [i32] ):
     let len = values <- len$
     let ptr = values <- as_mut_ptr$
     assert! (mid <= len)
 
     unsafe:
-        (slice.from_raw_parts_mut ptr mid, slice.from_raw_parts_mut
-                                               (ptr <- add mid)
-                                               (len - mid))
+        ( slice.from_raw_parts_mut ptr mid,
+          slice.from_raw_parts_mut
+              (ptr <- add mid)
+              (len - mid) )
 
 fn main$:
     unsafe:
         dangerous$
 
     let mut v = vec! 1 2 3 4 5 6
-    let (a, b) = split_at_mut (&mut v) 3
+    let ( a, b ) = split_at_mut (&mut v) 3
     a[0] = 10
     b[0] = 40
     println! "{v:?}"
@@ -8508,7 +8621,7 @@ fn main$:
     let sum: u32 =
         (Counter\ count = 0)
             <- zip ((Counter\ count = 0) <- skip 1)
-            <- map (|(a, b)| a * b)
+            <- map (|( a, b )| a * b)
             <- filter (|x| x % 3 == 0)
             <- sum$
 
@@ -8744,7 +8857,8 @@ fn returns_closure$ -> impl Fn i32 -> i32:
     |x| x + 1
 
 fn returns_initialized_closure init: i32 -> Box<dyn Fn i32 -> i32>:
-    if init > 0: Box.new (move |x| x + init) else: Box.new (move |x| x - init)
+    if init > 0: Box.new (move |x| x + init)
+    else: Box.new (move |x| x - init)
 
 #[derive Debug]
 enum Status
@@ -8756,9 +8870,9 @@ fn main$:
 
     // A tuple-struct or variant constructor is a function too: pass it where a closure is wanted.
     let strings: Vec<String> =
-        [1, 2, 3] <- iter$
-                  <- map (ToString.to_string)
-                  <- collect$
+        [ 1, 2, 3 ] <- iter$
+                    <- map (ToString.to_string)
+                    <- collect$
     println! "{strings:?}"
 
     let statuses: Vec<Status> =
@@ -9447,7 +9561,7 @@ maud = "0.27"
 `src/main.hrs`
 
 ```rust harsh
-use maud.(html, Markup)
+use maud.( html, Markup )
 
 fn page (title: &str) (items: &[&str]) -> Markup:
     html! {
@@ -9465,7 +9579,7 @@ fn page (title: &str) (items: &[&str]) -> Markup:
     }
 
 fn main$:
-    println! "{}" (page "Fruit" (&["apple", "pear"]) <- into_string$)
+    println! "{}" (page "Fruit" (&[ "apple", "pear" ]) <- into_string$)
 ```
 
 ```text
@@ -9486,7 +9600,7 @@ tracing-subscriber = "0.3"
 `src/main.hrs`
 
 ```rust harsh
-use tracing.(debug, info)
+use tracing.( debug, info )
 
 fn main$:
     tracing_subscriber.fmt$
@@ -9525,7 +9639,7 @@ fn main$:
     let a = (1 + 2) * 3          // precedence: needed, and kept
     let b = (1 + 2)              // grouping: optional, and harmless
     let c = (double 4)           // the same: a whole value in parens is just the value
-    let t = (1, 2)               // a tuple: the comma is what makes it one
+    let t = ( 1, 2 )               // a tuple: the comma is what makes it one
     let u = ()                   // the unit value
     let d = double (a + b)       // isolating one argument
     println! "{a} {b} {c} {t:?} {u:?} {d}"
@@ -9573,8 +9687,8 @@ The last chapter builds a web server from the standard library alone: a TCP list
 
 ```rust harsh
 use std.fs
-use std.io.(prelude.*, BufReader)
-use std.net.(TcpListener, TcpStream)
+use std.io.( prelude.*, BufReader )
+use std.net.( TcpListener, TcpStream )
 use std.thread
 use std.time.Duration
 
@@ -9584,7 +9698,7 @@ fn main$:
 
     // A client, so the program drives itself: three requests, one after another.
     let client = thread.spawn move ||:
-        for path in ["/", "/sleep", "/nope"]:
+        for path in [ "/", "/sleep", "/nope" ]:
             let mut stream = TcpStream.connect addr <- unwrap$
             write! stream "GET {path} HTTP/1.1\r\n\r\n" <- unwrap$
 
@@ -9612,13 +9726,13 @@ fn handle_connection mut stream: TcpStream:
                    <- unwrap$
                    <- unwrap$
 
-    let (status_line, filename) =
+    let ( status_line, filename ) =
         match &request_line[..]\
-            "GET / HTTP/1.1" => ("HTTP/1.1 200 OK", "hello.html")
+            "GET / HTTP/1.1" => ( "HTTP/1.1 200 OK", "hello.html" )
             "GET /sleep HTTP/1.1" => do:
                 thread.sleep (Duration.from_millis 50)          // a slow request
-                ("HTTP/1.1 200 OK", "hello.html")
-            _ => ("HTTP/1.1 404 NOT FOUND", "404.html")
+                ( "HTTP/1.1 200 OK", "hello.html" )
+            _ => ( "HTTP/1.1 404 NOT FOUND", "404.html" )
 
     let contents = fs.read_to_string filename <- unwrap$
     let length = contents <- len$
@@ -9647,9 +9761,9 @@ Spawning a thread per connection would fix that and open a denial-of-service hol
 
 ```rust harsh
 use std.fs
-use std.io.(prelude.*, BufReader)
-use std.net.(TcpListener, TcpStream)
-use std.sync.(Arc, Mutex)
+use std.io.( prelude.*, BufReader )
+use std.net.( TcpListener, TcpStream )
+use std.sync.( Arc, Mutex )
 use std.thread
 use std.time.Duration
 
@@ -9661,21 +9775,20 @@ fn main$:
     let served = Arc.new (Mutex.new (Vec.new$))
     // Four clients at once: the slow request no longer holds up the others.
     let clients: Vec<_> =
-        ["/sleep", "/", "/nope", "/"] <- iter$
-            <- map (
-                   |path|:
-                       thread.spawn move ||:
-                           let mut stream =
-                               TcpStream.connect addr <- unwrap$
-                           write! stream "GET {path} HTTP/1.1\r\n\r\n"
-                               <- unwrap$
-                           BufReader.new (&stream)
-                               <- lines$
-                               <- next$
-                               <- unwrap$
-                               <- unwrap$
-
-               )
+        [ "/sleep", "/", "/nope", "/" ]
+            <- iter$
+            <- map
+                   (|path|:
+                        thread.spawn move ||:
+                            let mut stream =
+                                TcpStream.connect addr <- unwrap$
+                            write! stream "GET {path} HTTP/1.1\r\n\r\n"
+                                <- unwrap$
+                            BufReader.new (&stream)
+                                <- lines$
+                                <- next$
+                                <- unwrap$
+                                <- unwrap$)
             <- collect$
     let pool = ThreadPool.new 4
 
@@ -9706,13 +9819,13 @@ fn handle_connection (mut stream: TcpStream) (served: Arc<Mutex<Vec<String>>>):
                    <- unwrap$
                    <- unwrap$
 
-    let (status_line, filename) =
+    let ( status_line, filename ) =
         match &request_line[..]\
-            "GET / HTTP/1.1" => ("HTTP/1.1 200 OK", "hello.html")
+            "GET / HTTP/1.1" => ( "HTTP/1.1 200 OK", "hello.html" )
             "GET /sleep HTTP/1.1" => do:
                 thread.sleep (Duration.from_millis 50)
-                ("HTTP/1.1 200 OK", "hello.html")
-            _ => ("HTTP/1.1 404 NOT FOUND", "404.html")
+                ( "HTTP/1.1 200 OK", "hello.html" )
+            _ => ( "HTTP/1.1 404 NOT FOUND", "404.html" )
 
     let contents = fs.read_to_string filename <- unwrap$
     let length = contents <- len$
@@ -9727,7 +9840,7 @@ fn handle_connection (mut stream: TcpStream) (served: Arc<Mutex<Vec<String>>>):
 `src/lib.hrs`
 
 ```rust harsh
-use std.sync.(mpsc, Arc, Mutex)
+use std.sync.( mpsc, Arc, Mutex )
 use std.thread
 
 pub struct ThreadPool
@@ -9745,7 +9858,7 @@ impl ThreadPool
     pub fn new size: usize -> ThreadPool:
         assert! (size > 0)
 
-        let (sender, receiver) = mpsc.channel$
+        let ( sender, receiver ) = mpsc.channel$
         let receiver = Arc.new (Mutex.new receiver)     // one receiver, shared by every worker
         let mut workers = Vec.with_capacity size
 
@@ -9868,7 +9981,10 @@ fn main$:                            // applied to nothing: `$`
         Size\
             w = 3.0
             h = 4.0
-    let shapes = [Shape.Empty, (Shape.Circle 1.0), (Shape.Rect\ w = 2.0, h = 3.0)]
+    let shapes =
+        [ Shape.Empty,
+          (Shape.Circle 1.0),
+          (Shape.Rect\ w = 2.0, h = 3.0) ]
 
     let total: f64 =                 // a chain of three or more links: vertical
         shapes <- iter$
@@ -9882,7 +9998,7 @@ fn main$:                            // applied to nothing: `$`
 
     let kind = if n > 4: "big" else: "small"     // inline blocks
     let mut counts = HashMap.new$
-    for w in ["a", "b", "a"]:
+    for w in [ "a", "b", "a" ]:
         *counts <- entry w <- or_insert 0 += 1
 
     let z = do:                      // a bare block as a value
@@ -9972,7 +10088,9 @@ When an expression mixes several forms, which one binds first? In most of
 Harsh the answer is Rust's, operator for operator. Harsh adds three forms of
 its own — applying a function by juxtaposition, `f a b`; reaching into a
 value with `<-`; and the pipes — and this appendix places them among the
-rest. The program at the end shows each rule at work, with its output.
+rest. The table is the one of section 2.8, where the Book first sets it out;
+here it comes with the details. The program at the end shows each rule at
+work, with its output.
 
 ## The levels
 
@@ -9980,11 +10098,11 @@ From the tightest-binding to the loosest:
 
 | # | Level | Forms | Example, and what it means |
 |---|---|---|---|
-| 1 | **Atoms** | a literal, a name, a path `a.b`, anything in parentheses, a call with no arguments `f$`, an index `v[i]` | `f$` calls `f` with nothing |
-| 2 | **Application** | `f a b` — each argument an atom; anything else in parentheses | `f (-1) (&y) (a + b)`: three arguments |
-| 3 | **Member chain `<-`** | a field `x <- field`, a method `x <- m$` or `x <- m a b`, read left to right; each step takes its own arguments | `T.new "s" <- run (&mut p)`: build, then call `run` on the result |
+| 1 | **Atoms** | a literal, a name, a path `a.b`, anything in parentheses, a call with no arguments `f$`, an index `v[i]`, a tuple's item `t.0` | `f$` calls `f` with nothing |
+| 2 | **Application** | `f a b` — each argument an atom, or a prefix written tight on an atom (`&y`, `-1`, `*p`, `!ok`, `&mut v`); anything else in parentheses | `f -1 &y (a + b)`: three arguments |
+| 3 | **Member chain `<-`** | a field `x <- field`, a method `x <- m$` or `x <- m a b`, read left to right; each step takes its own arguments | `T.new "s" <- run &mut p`: build, then call `run` on the result |
 | 4 | **`?`** | applies to the whole call or chain before it | `x <- get i?`: the `?` is on what `get` returns |
-| 5 | **Prefix operators** | dereference `*`, borrow `&` and `&mut`, negation `-` and `!` — each on the whole chain after it | `!x <- is_empty$`: not (`x` is empty) |
+| 5 | **Prefix operators** at the head of an expression | dereference `*`, borrow `&` and `&mut`, negation `-` and `!` — each on the whole chain after it | `!x <- is_empty$`: not (`x` is empty) |
 | 6 | `as` | | `x <- ptr$ as usize + 1`: the cast, then the addition |
 | 7 | `*` `/` `%` | | |
 | 8 | `+` `-` | | `f a * 2 == g b`: two calls, a product, a comparison |
@@ -10003,6 +10121,32 @@ Levels 6 to 17 are Rust's order unchanged. What is Harsh's own is at the top
 — application binds tighter than anything but an atom, and `<-` next — and
 the pipes.
 
+## Spacing agrees with precedence
+
+The table decides what a line means; the spaces must not suggest otherwise.
+An operator written tight binds, to the eye, before what is spaced around
+it, so a tight operator takes tight operands. When one of them holds a space
+— a call, or a spaced operator — the line is refused, the message naming
+both ways to isolate it. Equal spacing never misleads:
+
+| Harsh | |
+|---|---|
+| `0..n-1`, `n+1`, `a*b + c` | accepted: nothing to misread |
+| `0..n - 1` | refused: `0..(n - 1)` |
+| `a + 1..b * 2` | refused: `(a + 1)..(b * 2)` |
+| `take 0..3` | refused: `take (0..3)`, or `(take 0)..3` |
+| `x..half 6` | refused: `x..(half 6)` |
+| `fun x+1` | refused: `fun x + 1`, or `fun (x+1)` |
+| `fun &x<-len$` | refused: `fun &x <- len$`, or `fun &(x<-len$)` |
+| `x <- len$ + 1`, `x<-len$` | accepted |
+| `x<- len$`, `x <-len$` | refused: `<-` is tight on both sides or spaced on both |
+| `flags&mask`, `flags & mask` | bit-and; `flags &mask` passes a reference |
+| `f a<b` | refused: `(f a)<b`, or `f (a<b)`, or `f a < b`; a generic list's angles, `parse.<Vec<u8>>$`, are not judged |
+| `x+ 1`, `flags& mask`, `x< -1` | refused: an operator is tight on both sides or spaced on both |
+| `f (-1)` | `f(-1)`: parentheses only group |
+| `f (- 1)`, `x + - y`, `x - - y` | refused: a unary minus stands against what it negates, `-1`, `-y` (0.14) |
+| `x <<- 1`, `x<<-1` | refused: `<<-` is reserved; a shift by a negative is `x << -1` (0.14) |
+
 ## Dereference
 
 A prefix operator takes the whole chain after it, and since fields and
@@ -10018,8 +10162,8 @@ methods are both written with `<-`, dereference needs care:
 | `**x` | twice |
 | `*x + 1` | the dereference, then the addition |
 | `*s <- flag = true` | assigns through the **field** — a `&mut bool` held by `s` |
-| `f (*x)` | a dereferenced argument, parenthesised |
-| `f *x` | **not a call**: `f` multiplied by `x` |
+| `f *x` | a dereferenced argument: `f(*x)` |
+| `f * x` | `f` multiplied by `x` |
 
 To reach through a raw pointer to a field, the parentheses are required:
 `(*c) <- count`, as *The Harshonomicon* writes it.
@@ -10043,12 +10187,17 @@ two ways:
 Each of these compiles, or is refused with a message, and each has been
 written by mistake while this book's companions were written:
 
-- **`f -1` is not a call:** it is `f` minus 1. Write `f (-1)`.
-- **`f *x` is not a call:** it is `f` times `x`. Write `f (*x)`.
+- **`a -b` is a call,** `a(-b)`, not a subtraction: a minus tight against
+  what follows, with a space before it, starts an argument. Subtraction is
+  `a - b` or `a-b`. The same for `a *b`, `a &b`, `a !b`.
+- **`take 0..3` is refused:** by precedence it is `take(0)..3`. A range
+  argument is isolated, `take (0..3)`.
 - **`f x |> g` pipes two values,** `f` and `x`, into `g`. To pipe the result
   of `f x`, write `(f x) |> g`.
 - **`f a.b` passes the path `a.b`,** not a field: fields are `a <- b`.
 - **`x <- g` is a field, `x <- g$` a call.**
+- **`||- 1||` is a section,** `|x| x - 1`; `|| -1` is a closure that takes
+  nothing and returns `-1`. Only the closing bars tell them apart.
 - **`*p <- field` dereferences the field,** not `p`: write `(*p) <- field`.
 - **A struct literal inside another, on one line,** is refused: where the
   inner one ends cannot be seen. Parenthesise it — `inner = (Animal\\ name =
@@ -10072,8 +10221,10 @@ fn main$:
     let v = vec! 3 1 2
     // Application first: `add 1 2`, then `* 10`.
     println! "{}" (add 1 2 * 10)
-    // A negative argument is parenthesised.
-    println! "{}" (double (-4))
+    // A negative argument: the minus tight against its number.
+    println! "{}" (double -4)
+    // Spaced, the minus is a subtraction.
+    println! "{}" (double 4 - 1)
     // A chain before an operator: the length, plus one.
     println! "{}" (v <- len$ + 1)
     // A prefix operator takes the whole chain: not (v is empty).
@@ -10103,6 +10254,7 @@ fn main$:
 ```text
 30
 -8
+7
 4
 true
 9

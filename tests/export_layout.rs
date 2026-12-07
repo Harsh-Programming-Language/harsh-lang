@@ -216,3 +216,51 @@ fn a_rust_root_package_with_a_harsh_member() {
     assert!(String::from_utf8_lossy(&out.stdout).contains("sum=5"), "{}", String::from_utf8_lossy(&out.stderr));
     let _ = fs::remove_dir_all(&w);
 }
+
+/// The Rust in `export/src` is laid out by rustfmt (the user's ruling,
+/// 2026-12-01): `hrs` gives it the tokens -- no parens Rust does not need,
+/// a literal receiver bare -- and rustfmt the whitespace; rustc's messages
+/// still point at the Harsh line, through the map carried over.
+#[test]
+fn the_exported_rust_is_laid_out_by_rustfmt() {
+    if Command::new("rustfmt").arg("--version").output().map_or(true, |o| !o.status.success()) {
+        return;
+    }
+    let d = scratch("rustfmt");
+    assert!(hrs(&["new", "app"], &d).0);
+    let app = d.join("app");
+    fs::write(
+        app.join("src/main.hrs"),
+        "struct Counter\n    count: u32\n\nimpl Iterator for Counter\n    type Item = u32\n    fn next (&mut self) -> Option<Self.Item>:\n        if self <- count < 5:\n            self <- count += 1\n            Some (self <- count)\n        else:\n            None\n\nfn main$:\n    let sum: u32 =\n        (Counter\\ count = 0)\n            <- zip ((Counter\\ count = 0) <- skip 1)\n            <- map (|( a, b )| a * b)\n            <- filter (|x| x % 3 == 0)\n            <- sum$\n    let label: u32 = \"oops\"\n    println! \"{sum} {label}\"\n",
+    )
+    .unwrap();
+    let (ok, out) = hrs(&["build"], &app);
+    assert!(!ok && out.contains("main.hrs:20:22"), "the error on the Harsh line: {out}");
+    let rust = fs::read_to_string(app.join("export/src/main.rs")).unwrap();
+    assert!(
+        rust.contains("    let sum: u32 = Counter { count: 0 }\n        .zip(Counter { count: 0 }.skip(1))\n        .map(|(a, b)| a * b)\n"),
+        "{rust}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn rustfmt_may_change_a_macros_delimiters() {
+    // rustfmt writes `vec!(..)` as `vec![..]`; the map follows all the same.
+    if Command::new("rustfmt").arg("--version").output().map_or(true, |o| !o.status.success()) {
+        return;
+    }
+    let d = scratch("rustfmt-vec");
+    assert!(hrs(&["new", "app"], &d).0);
+    let app = d.join("app");
+    fs::write(
+        app.join("src/main.hrs"),
+        "struct R\n    v: f64\n\nfn main$:\n    let rs =\n        vec!\n            (R\\ v = 900.0)\n            (R\\ v = 3.2)\n    let n = rs <- iter$ <- filter (|r| (r <- v) > 50) <- count$\n    println! \"{n}\"\n",
+    )
+    .unwrap();
+    let (ok, out) = hrs(&["build"], &app);
+    assert!(!ok && out.contains("main.hrs:9:51"), "the error on the Harsh line: {out}");
+    let rust = fs::read_to_string(app.join("export/src/main.rs")).unwrap();
+    assert!(rust.contains("    let rs = vec![R { v: 900.0 }, R { v: 3.2 }];\n"), "{rust}");
+    let _ = fs::remove_dir_all(&d);
+}

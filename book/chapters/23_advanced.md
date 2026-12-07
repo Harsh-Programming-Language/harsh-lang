@@ -33,22 +33,23 @@ unsafe fn dangerous$:
 
 // A safe function wrapping unsafe code: the contract is checked, then trusted.
 
-fn split_at_mut (values: &mut [i32]) (mid: usize) -> (&mut [i32], &mut [i32]):
+fn split_at_mut (values: &mut [i32]) (mid: usize) -> ( &mut [i32], &mut [i32] ):
     let len = values <- len$
     let ptr = values <- as_mut_ptr$
     assert! (mid <= len)
 
     unsafe:
-        (slice.from_raw_parts_mut ptr mid, slice.from_raw_parts_mut
-                                               (ptr <- add mid)
-                                               (len - mid))
+        ( slice.from_raw_parts_mut ptr mid,
+          slice.from_raw_parts_mut
+              (ptr <- add mid)
+              (len - mid) )
 
 fn main$:
     unsafe:
         dangerous$
 
     let mut v = vec! 1 2 3 4 5 6
-    let (a, b) = split_at_mut (&mut v) 3
+    let ( a, b ) = split_at_mut (&mut v) 3
     a[0] = 10
     b[0] = 40
     println! "{v:?}"
@@ -112,7 +113,7 @@ fn main$:
     let sum: u32 =
         (Counter\ count = 0)
             <- zip ((Counter\ count = 0) <- skip 1)
-            <- map (|(a, b)| a * b)
+            <- map (|( a, b )| a * b)
             <- filter (|x| x % 3 == 0)
             <- sum$
 
@@ -348,7 +349,8 @@ fn returns_closure$ -> impl Fn i32 -> i32:
     |x| x + 1
 
 fn returns_initialized_closure init: i32 -> Box<dyn Fn i32 -> i32>:
-    if init > 0: Box.new (move |x| x + init) else: Box.new (move |x| x - init)
+    if init > 0: Box.new (move |x| x + init)
+    else: Box.new (move |x| x - init)
 
 #[derive Debug]
 enum Status
@@ -360,9 +362,9 @@ fn main$:
 
     // A tuple-struct or variant constructor is a function too: pass it where a closure is wanted.
     let strings: Vec<String> =
-        [1, 2, 3] <- iter$
-                  <- map (ToString.to_string)
-                  <- collect$
+        [ 1, 2, 3 ] <- iter$
+                    <- map (ToString.to_string)
+                    <- collect$
     println! "{strings:?}"
 
     let statuses: Vec<Status> =
@@ -1051,7 +1053,7 @@ maud = "0.27"
 `src/main.hrs`
 
 ```rust harsh
-use maud.(html, Markup)
+use maud.( html, Markup )
 
 fn page (title: &str) (items: &[&str]) -> Markup:
     html! {
@@ -1069,7 +1071,7 @@ fn page (title: &str) (items: &[&str]) -> Markup:
     }
 
 fn main$:
-    println! "{}" (page "Fruit" (&["apple", "pear"]) <- into_string$)
+    println! "{}" (page "Fruit" (&[ "apple", "pear" ]) <- into_string$)
 ```
 
 ```text
@@ -1090,7 +1092,7 @@ tracing-subscriber = "0.3"
 `src/main.hrs`
 
 ```rust harsh
-use tracing.(debug, info)
+use tracing.( debug, info )
 
 fn main$:
     tracing_subscriber.fmt$
@@ -1129,7 +1131,7 @@ fn main$:
     let a = (1 + 2) * 3          // precedence: needed, and kept
     let b = (1 + 2)              // grouping: optional, and harmless
     let c = (double 4)           // the same: a whole value in parens is just the value
-    let t = (1, 2)               // a tuple: the comma is what makes it one
+    let t = ( 1, 2 )               // a tuple: the comma is what makes it one
     let u = ()                   // the unit value
     let d = double (a + b)       // isolating one argument
     println! "{a} {b} {c} {t:?} {u:?} {d}"

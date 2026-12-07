@@ -62,7 +62,7 @@ fn main$:
 
 ```text
 None
-thread 'main' (16438) panicked at vec_index_panic.hrs:7:
+thread 'main' (8171) panicked at vec_index_panic.hrs:7:
 index out of bounds: the len is 5 but the index is 100
 ```
 
@@ -282,7 +282,7 @@ fn main$:
     let mut pairs: Vec<_> = scores <- iter$ <- collect$
     pairs <- sort$                        // a HashMap has no order; sort to print
 
-    for (key, value) in pairs:
+    for ( key, value ) in pairs:
         println! "{key}: {value}"
 ```
 

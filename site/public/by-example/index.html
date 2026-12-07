@@ -170,7 +170,9 @@ pre.code:hover .copy,.copy:focus-visible{opacity:1}
 <li class="d0"><a href="#7-what-harsh-adds">7. What Harsh adds</a></li>
 <li class="d1"><a href="#7-1-the-pipes">7.1 The pipes</a></li>
 <li class="d1"><a href="#7-2-partial-application">7.2 Partial application</a></li>
-<li class="d1"><a href="#7-3-macros">7.3 Macros</a></li>
+<li class="d2"><a href="#composition">Composition</a></li>
+<li class="d1"><a href="#7-3-operator-sections">7.3 Operator sections</a></li>
+<li class="d1"><a href="#7-4-macros">7.4 Macros</a></li>
 <li class="d2"><a href="#harsh-macros">Harsh macros (~)</a></li>
 <li class="d3"><a href="#declarative-macros">Declarative macros</a></li>
 <li class="d3"><a href="#procedural-macros">Procedural macros</a></li>
@@ -392,11 +394,11 @@ isolated, so it is <code>println! "{}" (1 + 2 * 3)</code>.</p>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     <span class="com">// A tuple value: one construct, commas inside.</span>
-    <span class="k">let</span> pair <span class="p">=</span> <span class="p">(</span><span class="num">1</span><span class="p">,</span> <span class="str">"one"</span><span class="p">)</span>
+    <span class="k">let</span> pair <span class="p">=</span> <span class="p">(</span> <span class="num">1</span><span class="p">,</span> <span class="str">"one"</span> <span class="p">)</span>
     <span class="mac">println!</span> <span class="str">"{:?}"</span> pair
 
     <span class="com">// Taking it apart binds both halves.</span>
-    <span class="k">let</span> <span class="p">(</span>n<span class="p">,</span> name<span class="p">)</span> <span class="p">=</span> pair
+    <span class="k">let</span> <span class="p">(</span> n<span class="p">,</span> name <span class="p">)</span> <span class="p">=</span> pair
     <span class="mac">println!</span> <span class="str">"{n} is {name}"</span>
 
     <span class="com">// Constructing juxtaposes, as every application does.</span>
@@ -419,7 +421,7 @@ and reaching a field by number is <code>m.0</code>, with a dot, as for any tuple
 <h3 id="2-3-arrays-and-slices">2.3 Arrays and slices</h3>
 <pre class="code harsh"><code><span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     <span class="com">// An array: fixed length, all one type.</span>
-    <span class="k">let</span> xs<span class="p">:</span> <span class="p">[</span>i32<span class="p">;</span> <span class="num">5</span><span class="p">]</span> <span class="p">=</span> <span class="p">[</span><span class="num">1</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">3</span><span class="p">,</span> <span class="num">4</span><span class="p">,</span> <span class="num">5</span><span class="p">]</span>
+    <span class="k">let</span> xs<span class="p">:</span> <span class="p">[</span>i32<span class="p">;</span> <span class="num">5</span><span class="p">]</span> <span class="p">=</span> <span class="p">[</span> <span class="num">1</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">3</span><span class="p">,</span> <span class="num">4</span><span class="p">,</span> <span class="num">5</span> <span class="p">]</span>
 
     <span class="com">// `[value; count]` fills it.</span>
     <span class="k">let</span> zeros <span class="p">=</span> <span class="p">[</span><span class="num">0</span><span class="p">;</span> <span class="num">3</span><span class="p">]</span>
@@ -449,12 +451,12 @@ while a spaced <code>f xs [0]</code> is refused rather than guessed at.</p>
 <p>Reading past the end is a panic, which is to say it stops rather than
 returning something wrong:</p>
 <pre class="code harsh"><code><span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="k">let</span> xs <span class="p">=</span> <span class="p">[</span><span class="num">1</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">3</span><span class="p">]</span>
+    <span class="k">let</span> xs <span class="p">=</span> <span class="p">[</span> <span class="num">1</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">3</span> <span class="p">]</span>
     <span class="k">let</span> n <span class="p">=</span> <span class="num">5</span>
     <span class="mac">println!</span> <span class="str">"reaching for element {n}"</span>
     <span class="mac">println!</span> <span class="str">"{}"</span> xs<span class="p">[</span>n<span class="p">]</span></code></pre>
 <pre class="code"><code>reaching for element 5
-thread 'main' (22636) panicked at out_of_range.hrs:6:20:</code></pre>
+thread 'main' (15000) panicked at out_of_range.hrs:6:20:</code></pre>
 <h2 id="3-custom-types">3. Custom types</h2>
 <h3 id="3-1-structures">3.1 Structures</h3>
 <pre class="code harsh"><code><span class="attr">#[derive Debug]</span>
@@ -532,12 +534,10 @@ fields stand one unit past its name and its <code>)</code> under its <code>(</co
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     <span class="k">let</span> events <span class="p">=</span>
-        <span class="p">[</span>
-            <span class="t">Event</span><span class="p">.</span><span class="t">PageLoad</span><span class="p">,</span>
-            <span class="t">Event</span><span class="p">.</span><span class="t">Click</span> <span class="num">20</span> <span class="num">80</span><span class="p">,</span>
-            <span class="t">Event</span><span class="p">.</span><span class="t">KeyPress</span> <span class="str">'q'</span><span class="p">,</span>
-            <span class="t">Event</span><span class="p">.</span><span class="t">Paste</span>\ text <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"hi"</span><span class="p">,</span> at <span class="p">=</span> <span class="num">3</span><span class="p">,</span>
-        <span class="p">]</span>
+        <span class="p">[</span> <span class="t">Event</span><span class="p">.</span><span class="t">PageLoad</span><span class="p">,</span>
+          <span class="t">Event</span><span class="p">.</span><span class="t">Click</span> <span class="num">20</span> <span class="num">80</span><span class="p">,</span>
+          <span class="t">Event</span><span class="p">.</span><span class="t">KeyPress</span> <span class="str">'q'</span><span class="p">,</span>
+          <span class="p">(</span><span class="t">Event</span><span class="p">.</span><span class="t">Paste</span>\ text <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"hi"</span><span class="p">,</span> at <span class="p">=</span> <span class="num">3</span><span class="p">)</span><span class="p">,</span> <span class="p">]</span>
     <span class="k">for</span> e <span class="k">in</span> events<span class="p">:</span>
         <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>describe e<span class="p">)</span></code></pre>
 <pre class="code"><code>the page loaded
@@ -729,16 +729,16 @@ can leave an outer loop rather than the one it stands in.</p>
         other <span class="op">=&gt;</span> <span class="mac">format!</span> <span class="str">"{other}, which is a lot"</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="k">for</span> n <span class="k">in</span> <span class="p">[</span><span class="num">0</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">5</span><span class="p">,</span> <span class="p">-</span><span class="num">1</span><span class="p">,</span> <span class="num">40</span><span class="p">]</span><span class="p">:</span>
+    <span class="k">for</span> n <span class="k">in</span> <span class="p">[</span> <span class="num">0</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">5</span><span class="p">,</span> <span class="p">-</span><span class="num">1</span><span class="p">,</span> <span class="num">40</span> <span class="p">]</span><span class="p">:</span>
         <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>describe n<span class="p">)</span>
 
     <span class="com">// Destructuring in a match arm.</span>
-    <span class="k">let</span> point <span class="p">=</span> <span class="p">(</span><span class="num">3</span><span class="p">,</span> <span class="num">0</span><span class="p">)</span>
+    <span class="k">let</span> point <span class="p">=</span> <span class="p">(</span> <span class="num">3</span><span class="p">,</span> <span class="num">0</span> <span class="p">)</span>
     <span class="k">let</span> where_ <span class="p">=</span>
         <span class="k">match</span> point\
-            <span class="p">(</span><span class="num">0</span><span class="p">,</span> <span class="num">0</span><span class="p">)</span> <span class="op">=&gt;</span> <span class="str">"the origin"</span>
-            <span class="p">(</span>_<span class="p">,</span> <span class="num">0</span><span class="p">)</span> <span class="op">=&gt;</span> <span class="str">"the x axis"</span>
-            <span class="p">(</span><span class="num">0</span><span class="p">,</span> _<span class="p">)</span> <span class="op">=&gt;</span> <span class="str">"the y axis"</span>
+            <span class="p">(</span> <span class="num">0</span><span class="p">,</span> <span class="num">0</span> <span class="p">)</span> <span class="op">=&gt;</span> <span class="str">"the origin"</span>
+            <span class="p">(</span> _<span class="p">,</span> <span class="num">0</span> <span class="p">)</span> <span class="op">=&gt;</span> <span class="str">"the x axis"</span>
+            <span class="p">(</span> <span class="num">0</span><span class="p">,</span> _ <span class="p">)</span> <span class="op">=&gt;</span> <span class="str">"the y axis"</span>
             _ <span class="op">=&gt;</span> <span class="str">"somewhere else"</span>
     <span class="mac">println!</span> <span class="str">"{where_}"</span></code></pre>
 <pre class="code"><code>zero
@@ -811,7 +811,7 @@ is simply there.</p>
 
     <span class="com">// The last expression is the value; `return` is for leaving early.</span>
     <span class="com">// `-3` is isolated: without the parens, `abs - 3` is a subtraction.</span>
-    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>abs <span class="p">(</span><span class="p">-</span><span class="num">3</span><span class="p">)</span><span class="p">)</span>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>abs <span class="p">-</span><span class="num">3</span><span class="p">)</span>
 
 <span class="k">fn</span> abs n<span class="p">:</span> i32 <span class="op">-&gt;</span> i32<span class="p">:</span>
     <span class="k">if</span> n <span class="p">&lt;</span> <span class="num">0</span><span class="p">:</span>
@@ -827,9 +827,9 @@ it would be a second spelling of the same thing.</p>
 <p><code>fn greeting$</code> takes nothing — the same <code>$</code> as every call that applies a name
 to nothing.</p>
 <p>Calling juxtaposes: <code>add 1 2</code>. An argument that is not one atom is isolated:
-<code>(greeting$)</code>, <code>(abs (-3))</code>. That last one is the case to remember — without
-its parentheses, <code>abs -3</code> reads as a subtraction, because that is what it
-looks like.</p>
+<code>(greeting$)</code>, <code>(add 1 2)</code>. A prefix written tight against its atom, with a
+space before it, is one argument: <code>abs -3</code> is <code>abs(-3)</code>, and <code>f &amp;x</code>, <code>f *p</code>,
+<code>f !ok</code> the same. Spaced, the operator is binary: <code>abs - 3</code> subtracts.</p>
 <h3 id="6-2-methods">6.2 Methods</h3>
 <pre class="code harsh"><code><span class="k">struct</span> <span class="t">Rect</span>
     w<span class="p">:</span> f64
@@ -976,7 +976,52 @@ waiting for the rest. <code>|&gt;</code> fills parameters from the left, <code>&
 right, and both together leave a hole in the middle: <code>"Dr. " |&gt; label &lt;| "."</code>
 is a function of the name alone. There is no placeholder; the hole is what is
 left. Chapter 14 of the Book has the whole story.</p>
-<h3 id="7-3-macros">7.3 Macros</h3>
+<h4 id="composition">Composition</h4>
+<pre class="code harsh"><code><span class="k">fn</span> trim <span class="p">(</span>s<span class="p">:</span> <span class="p">&amp;</span>str<span class="p">)</span> <span class="op">-&gt;</span> <span class="t">String</span><span class="p">:</span>
+    s <span class="op">&lt;-</span> trim<span class="defer">$</span> <span class="op">&lt;-</span> to_string<span class="defer">$</span>
+
+<span class="k">fn</span> shout <span class="p">(</span>s<span class="p">:</span> <span class="t">String</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="t">String</span><span class="p">:</span>
+    s <span class="op">&lt;-</span> to_uppercase<span class="defer">$</span>
+
+<span class="k">fn</span> exclaim <span class="p">(</span>s<span class="p">:</span> <span class="t">String</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="t">String</span><span class="p">:</span>
+    <span class="mac">format!</span> <span class="str">"{s}!"</span>
+
+<span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
+    <span class="com">// f &lt;&lt;| g is "f after g": g runs first, as in mathematics.</span>
+    <span class="k">let</span> loud <span class="p">=</span> exclaim <span class="p">&lt;</span><span class="op">&lt;|</span> shout <span class="p">&lt;</span><span class="op">&lt;|</span> trim
+    <span class="com">// g |&gt;&gt; f is the same function in the pipes' order.</span>
+    <span class="k">let</span> loud2 <span class="p">=</span> trim <span class="op">|&gt;</span><span class="p">&gt;</span> shout <span class="op">|&gt;</span><span class="p">&gt;</span> exclaim
+    <span class="com">// • (Option-8 on a Mac) is &lt;&lt;| too; so is ∘, where it can be typed.</span>
+    <span class="k">let</span> loud3 <span class="p">=</span> exclaim • shout • trim
+    <span class="k">let</span> words <span class="p">=</span> <span class="mac">vec!</span> <span class="str">"  hi "</span> <span class="str">" ho"</span>
+    <span class="k">let</span> all<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="t">String</span><span class="p">&gt;</span> <span class="p">=</span>
+        words <span class="op">&lt;-</span> into_iter<span class="defer">$</span>
+              <span class="op">&lt;-</span> map <span class="p">(</span>exclaim <span class="p">&lt;</span><span class="op">&lt;|</span> shout <span class="p">&lt;</span><span class="op">&lt;|</span> trim<span class="p">)</span>
+              <span class="op">&lt;-</span> collect<span class="defer">$</span>
+    <span class="mac">println!</span> <span class="str">"{} {} {} {:?}"</span> <span class="p">(</span>loud <span class="str">"  hey "</span><span class="p">)</span> <span class="p">(</span>loud2 <span class="str">"yo"</span><span class="p">)</span> <span class="p">(</span>loud3 <span class="str">" ok"</span><span class="p">)</span> all</code></pre>
+<pre class="code"><code>HEY! YO! OK! ["HI!", "HO!"]</code></pre>
+<p><code>f &lt;&lt;| g</code> is f after g, the mathematical <code>f ∘ g</code>; <code>g |&gt;&gt; f</code> is the same
+function in the pipes' order. <code>•</code> (Option-8 on a Mac) and <code>∘</code> (U+2218) are
+<code>&lt;&lt;|</code> too.
+A pipe passes a value; composition makes the function before any value
+exists.</p>
+<h3 id="7-3-operator-sections">7.3 Operator sections</h3>
+<pre class="code harsh"><code><span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
+    <span class="k">let</span> v<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span> <span class="p">=</span> <span class="mac">vec!</span> <span class="num">1</span> <span class="num">2</span> <span class="num">3</span>
+    <span class="com">// An operator and one operand between bars: `|x| x * 2`.</span>
+    <span class="k">let</span> doubled<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span> <span class="p">=</span> v <span class="op">&lt;-</span> iter<span class="defer">$</span> <span class="op">&lt;-</span> map <span class="op">||</span><span class="p">*</span> <span class="num">2</span><span class="op">||</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
+    <span class="com">// The operand first: `|x| 10 - x`.</span>
+    <span class="k">let</span> from_ten<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>i32<span class="p">&gt;</span> <span class="p">=</span> v <span class="op">&lt;-</span> iter<span class="defer">$</span> <span class="op">&lt;-</span> map <span class="op">||</span><span class="num">10</span> <span class="p">-</span><span class="op">||</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
+    <span class="com">// A comparison: `|x| x &gt; 1`.</span>
+    <span class="k">let</span> big<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span>bool<span class="p">&gt;</span> <span class="p">=</span> v <span class="op">&lt;-</span> into_iter<span class="defer">$</span> <span class="op">&lt;-</span> map <span class="op">||</span><span class="p">&gt;</span> <span class="num">1</span><span class="op">||</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
+    <span class="mac">println!</span> <span class="str">"{doubled:?} {from_ten:?} {big:?}"</span></code></pre>
+<pre class="code"><code>[2, 4, 6] [9, 8, 7] [false, true, true]</code></pre>
+<p>A closure that applies one operator is written as the operator and one
+operand between bars: <code>||* 2||</code> is <code>|x| x * 2</code>, <code>||10 -||</code> is <code>|x| 10 - x</code>.
+The bars are tight against what they hold; <code>|| -1</code> is still a closure that
+takes nothing. Parentheses only group, so <code>(-1)</code> is <code>-1</code>, never a section;
+<code>(- 1)</code> is refused, since a unary minus stands against what it negates.</p>
+<h3 id="7-4-macros">7.4 Macros</h3>
 <p>Harsh's macros are organised by who wrote them: in Harsh or in Rust -- the
 mark says so, <code>name~</code> or <code>name!</code> -- and yours or imported from a library.
 The Book's sections 23.5 to 23.8 take each part in full, and follow the Rust
@@ -992,7 +1037,7 @@ macro_rules<span class="p">~</span> greet
 
 <span class="com">// A repetition takes `*`, `+` or `?`, exactly as Rust's does.</span>
 macro_rules<span class="p">~</span> list_of
-    <span class="p">(</span><span class="defer">$</span><span class="p">(</span> <span class="p">(</span><span class="defer">$</span>x<span class="p">:</span>expr<span class="p">)</span> <span class="p">)</span><span class="p">*</span><span class="p">)</span> <span class="op">=&gt;</span> <span class="k">do</span><span class="p">:</span> <span class="p">[</span><span class="defer">$</span><span class="p">(</span> <span class="defer">$</span>x <span class="p">)</span><span class="p">,</span><span class="p">*</span><span class="p">]</span>
+    <span class="p">(</span><span class="defer">$</span><span class="p">(</span> <span class="p">(</span><span class="defer">$</span>x<span class="p">:</span>expr<span class="p">)</span> <span class="p">)</span><span class="p">*</span><span class="p">)</span> <span class="op">=&gt;</span> <span class="k">do</span><span class="p">:</span> <span class="p">[</span> <span class="defer">$</span><span class="p">(</span> <span class="defer">$</span>x <span class="p">)</span><span class="p">,</span> <span class="p">*</span> <span class="p">]</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     greet<span class="p">~</span> <span class="str">"world"</span>
@@ -1080,7 +1125,7 @@ serde_json = "1"</code></pre>
 <pre class="code"><code>{"age":36,"count":3,"langs":["Rust","Harsh"],"name":"ADA","tags":[{"id":1,"main":"Rust"}]}</code></pre>
 <pre class="code"><code>[dependencies]
 maud = "0.27"</code></pre>
-<pre class="code harsh"><code><span class="k">use</span> maud<span class="p">.</span><span class="p">(</span>html<span class="p">,</span> <span class="t">Markup</span><span class="p">)</span>
+<pre class="code harsh"><code><span class="k">use</span> maud<span class="p">.</span><span class="p">(</span> html<span class="p">,</span> <span class="t">Markup</span> <span class="p">)</span>
 
 <span class="k">fn</span> page <span class="p">(</span>title<span class="p">:</span> <span class="p">&amp;</span>str<span class="p">)</span> <span class="p">(</span>items<span class="p">:</span> <span class="p">&amp;</span><span class="p">[</span><span class="p">&amp;</span>str<span class="p">]</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="t">Markup</span><span class="p">:</span>
     <span class="mac">html!</span> <span class="p">{</span>
@@ -1098,15 +1143,20 @@ maud = "0.27"</code></pre>
     <span class="p">}</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>page <span class="str">"Fruit"</span> <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="str">"apple"</span><span class="p">,</span> <span class="str">"pear"</span><span class="p">]</span><span class="p">)</span> <span class="op">&lt;-</span> into_string<span class="defer">$</span><span class="p">)</span></code></pre>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>page <span class="str">"Fruit"</span> <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="str">"apple"</span><span class="p">,</span> <span class="str">"pear"</span> <span class="p">]</span><span class="p">)</span> <span class="op">&lt;-</span> into_string<span class="defer">$</span><span class="p">)</span></code></pre>
 <pre class="code"><code>&lt;h1&gt;Fruit&lt;/h1&gt;&lt;p class="intro"&gt;Items: 2&lt;/p&gt;&lt;a href="/items/2"&gt;next&lt;/a&gt;&lt;ul&gt;&lt;li&gt;APPLE&lt;/li&gt;&lt;li&gt;PEAR&lt;/li&gt;&lt;/ul&gt;</code></pre>
 <h3 id="precedence">Precedence</h3>
 <p>Application binds tighter than anything but an atom: <code>add 1 2 * 10</code> adds,
 then multiplies. The chain <code>&lt;-</code> comes next, then <code>?</code> and the prefix operators
 — so <code>!v &lt;- is_empty$</code> is "not empty", and <code>(*r) &lt;- len$</code> dereferences <code>r</code>
 before calling. Rust's operators follow in Rust's order, then the pipes. A
-negative or dereferenced argument is parenthesised: <code>f (-1)</code>, <code>f (*x)</code>. The
-full table is the Book's appendix <em>Precedence</em>.</p>
+prefix tight against its atom starts an argument: <code>f -1</code>, <code>f *x</code>, <code>f &amp;v</code>.
+The spacing must agree with the precedence: a tight operator whose operand
+holds a space is refused -- <code>0..n - 1</code> is written <code>0..(n - 1)</code> or <code>0..n-1</code>,
+<code>f a&lt;b</code> is written <code>f (a&lt;b)</code> or <code>f a &lt; b</code>, and a range argument is isolated,
+<code>take (0..3)</code>. An operator is tight on both sides or spaced on both: <code>x+ 1</code>
+is refused. Parentheses are always
+allowed, to show the intent. The full table is the Book's section 2.8.</p>
 <pre class="code harsh"><code><span class="k">struct</span> <span class="t">Switch</span><span class="p">&lt;</span>'a<span class="p">&gt;</span>
     flag<span class="p">:</span> <span class="p">&amp;</span>'a <span class="k">mut</span> bool
 
@@ -1120,8 +1170,10 @@ full table is the Book's appendix <em>Precedence</em>.</p>
     <span class="k">let</span> v <span class="p">=</span> <span class="mac">vec!</span> <span class="num">3</span> <span class="num">1</span> <span class="num">2</span>
     <span class="com">// Application first: `add 1 2`, then `* 10`.</span>
     <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>add <span class="num">1</span> <span class="num">2</span> <span class="p">*</span> <span class="num">10</span><span class="p">)</span>
-    <span class="com">// A negative argument is parenthesised.</span>
-    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>double <span class="p">(</span><span class="p">-</span><span class="num">4</span><span class="p">)</span><span class="p">)</span>
+    <span class="com">// A negative argument: the minus tight against its number.</span>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>double <span class="p">-</span><span class="num">4</span><span class="p">)</span>
+    <span class="com">// A range binds last: before a chain it is isolated.</span>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span><span class="p">(</span><span class="num">0..4</span><span class="p">)</span> <span class="op">&lt;-</span> sum<span class="p">.</span><span class="p">&lt;</span>i32<span class="p">&gt;</span><span class="defer">$</span> <span class="p">+</span> double <span class="num">1</span><span class="p">)</span>
     <span class="com">// A chain before an operator: the length, plus one.</span>
     <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>v <span class="op">&lt;-</span> len<span class="defer">$</span> <span class="p">+</span> <span class="num">1</span><span class="p">)</span>
     <span class="com">// A prefix operator takes the whole chain: not (v is empty).</span>
@@ -1148,6 +1200,7 @@ full table is the Book's appendix <em>Precedence</em>.</p>
     <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>double <span class="op">&lt;|</span> double <span class="op">&lt;|</span> <span class="num">5</span><span class="p">)</span></code></pre>
 <pre class="code"><code>30
 -8
+8
 4
 true
 9
@@ -1246,7 +1299,7 @@ argument is isolated — <code>length (&amp;greeting)</code>, <code>shout (&amp;
 <pre class="code harsh"><code><span class="com">// A slice borrows a run of something rather than the whole of it.</span>
 <span class="k">fn</span> first_word <span class="p">(</span>s<span class="p">:</span> <span class="p">&amp;</span>str<span class="p">)</span> <span class="op">-&gt;</span> <span class="p">&amp;</span>str<span class="p">:</span>
     <span class="k">let</span> bytes <span class="p">=</span> s <span class="op">&lt;-</span> as_bytes<span class="defer">$</span>
-    <span class="k">for</span> <span class="p">(</span>i<span class="p">,</span> <span class="p">&amp;</span>b<span class="p">)</span> <span class="k">in</span> bytes <span class="op">&lt;-</span> iter<span class="defer">$</span> <span class="op">&lt;-</span> enumerate<span class="defer">$</span><span class="p">:</span>
+    <span class="k">for</span> <span class="p">(</span> i<span class="p">,</span> <span class="p">&amp;</span>b <span class="p">)</span> <span class="k">in</span> bytes <span class="op">&lt;-</span> iter<span class="defer">$</span> <span class="op">&lt;-</span> enumerate<span class="defer">$</span><span class="p">:</span>
         <span class="k">if</span> b <span class="op">==</span> b<span class="str">' '</span><span class="p">:</span>
             <span class="k">return</span> <span class="p">&amp;</span>s<span class="p">[</span><span class="num">0..i</span><span class="p">]</span>
     s
@@ -1255,7 +1308,7 @@ argument is isolated — <code>length (&amp;greeting)</code>, <code>shout (&amp;
     <span class="k">let</span> sentence <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"hello wide world"</span>
     <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>first_word <span class="p">(</span><span class="p">&amp;</span>sentence<span class="p">)</span><span class="p">)</span>
 
-    <span class="k">let</span> numbers <span class="p">=</span> <span class="p">[</span><span class="num">1</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">3</span><span class="p">,</span> <span class="num">4</span><span class="p">,</span> <span class="num">5</span><span class="p">]</span>
+    <span class="k">let</span> numbers <span class="p">=</span> <span class="p">[</span> <span class="num">1</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">3</span><span class="p">,</span> <span class="num">4</span><span class="p">,</span> <span class="num">5</span> <span class="p">]</span>
     <span class="k">let</span> middle <span class="p">=</span> <span class="p">&amp;</span>numbers<span class="p">[</span><span class="num">1..4</span><span class="p">]</span>
     <span class="mac">println!</span> <span class="str">"{:?} {}"</span> middle <span class="p">(</span>middle <span class="op">&lt;-</span> len<span class="defer">$</span><span class="p">)</span></code></pre>
 <pre class="code"><code>hello
@@ -1283,8 +1336,8 @@ value, but would as an argument, by the same operator rule.</p>
         <span class="mac">println!</span> <span class="str">"({}, {})"</span> <span class="p">(</span><span class="k">self</span> <span class="op">&lt;-</span> left<span class="p">)</span> <span class="p">(</span><span class="k">self</span> <span class="op">&lt;-</span> right<span class="p">)</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>largest <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">1</span><span class="p">,</span> <span class="num">7</span><span class="p">,</span> <span class="num">3</span><span class="p">]</span><span class="p">)</span><span class="p">)</span>
-    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>largest <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">1.5</span><span class="p">,</span> <span class="num">0.2</span><span class="p">]</span><span class="p">)</span><span class="p">)</span>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>largest <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="num">1</span><span class="p">,</span> <span class="num">7</span><span class="p">,</span> <span class="num">3</span> <span class="p">]</span><span class="p">)</span><span class="p">)</span>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>largest <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="num">1.5</span><span class="p">,</span> <span class="num">0.2</span> <span class="p">]</span><span class="p">)</span><span class="p">)</span>
 
     <span class="k">let</span> p <span class="p">=</span> <span class="t">Pair</span>\ left <span class="p">=</span> <span class="str">"a"</span><span class="p">,</span> right <span class="p">=</span> <span class="str">"b"</span>
     p <span class="op">&lt;-</span> show<span class="defer">$</span></code></pre>
@@ -1302,8 +1355,8 @@ Harsh's own spelling:</p>
     <span class="mac">format!</span> <span class="str">"{:?}"</span> <span class="p">(</span>items <span class="op">&lt;-</span> to_vec<span class="defer">$</span><span class="p">)</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>describe_all <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">1</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">3</span><span class="p">]</span><span class="p">)</span><span class="p">)</span>
-    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>describe_all <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="str">"a"</span><span class="p">,</span> <span class="str">"b"</span><span class="p">]</span><span class="p">)</span><span class="p">)</span></code></pre>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>describe_all <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="num">1</span><span class="p">,</span> <span class="num">2</span><span class="p">,</span> <span class="num">3</span> <span class="p">]</span><span class="p">)</span><span class="p">)</span>
+    <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>describe_all <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="str">"a"</span><span class="p">,</span> <span class="str">"b"</span> <span class="p">]</span><span class="p">)</span><span class="p">)</span></code></pre>
 <pre class="code"><code>[1, 2, 3]
 ["a", "b"]</code></pre>
 <p>The brackets are there because a bound contains a <code>:</code>, and a <code>:</code> at the end of
@@ -1339,7 +1392,7 @@ and its colons cannot be mistaken for openers.</p>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     <span class="k">let</span> d <span class="p">=</span> <span class="t">Dog</span>\ called <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"Rex"</span>
-    greet_all <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="p">&amp;</span><span class="t">Cat</span><span class="p">,</span> <span class="p">&amp;</span>d<span class="p">]</span><span class="p">)</span></code></pre>
+    greet_all <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="p">&amp;</span><span class="t">Cat</span><span class="p">,</span> <span class="p">&amp;</span>d <span class="p">]</span><span class="p">)</span></code></pre>
 <pre class="code"><code>hello, cat
 woof, says Rex</code></pre>
 <p>A trait declares methods; an <code>impl … for …</code> provides them. Both take no mark:
@@ -1360,7 +1413,9 @@ compile time.</p>
     <span class="k">type</span> <span class="t">Output</span> <span class="p">=</span> <span class="t">Point</span>
 
     <span class="k">fn</span> add <span class="p">(</span><span class="k">self</span><span class="p">)</span> <span class="p">(</span>other<span class="p">:</span> <span class="t">Point</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="t">Point</span><span class="p">:</span>
-        <span class="t">Point</span>\ x <span class="p">=</span> <span class="p">(</span><span class="k">self</span> <span class="op">&lt;-</span> x<span class="p">)</span> <span class="p">+</span> <span class="p">(</span>other <span class="op">&lt;-</span> x<span class="p">)</span><span class="p">,</span> y <span class="p">=</span> <span class="p">(</span><span class="k">self</span> <span class="op">&lt;-</span> y<span class="p">)</span> <span class="p">+</span> <span class="p">(</span>other <span class="op">&lt;-</span> y<span class="p">)</span>
+        <span class="t">Point</span>\
+            x <span class="p">=</span> <span class="p">(</span><span class="k">self</span> <span class="op">&lt;-</span> x<span class="p">)</span> <span class="p">+</span> <span class="p">(</span>other <span class="op">&lt;-</span> x<span class="p">)</span>
+            y <span class="p">=</span> <span class="p">(</span><span class="k">self</span> <span class="op">&lt;-</span> y<span class="p">)</span> <span class="p">+</span> <span class="p">(</span>other <span class="op">&lt;-</span> y<span class="p">)</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     <span class="k">let</span> a <span class="p">=</span> <span class="t">Point</span>\ x <span class="p">=</span> <span class="num">1</span><span class="p">,</span> y <span class="p">=</span> <span class="num">2</span>
@@ -1383,11 +1438,11 @@ so in its return type, and the caller has to deal with it.</p>
     <span class="t">None</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="mac">println!</span> <span class="str">"{:?}"</span> <span class="p">(</span>first_even <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">1</span><span class="p">,</span> <span class="num">3</span><span class="p">,</span> <span class="num">4</span><span class="p">]</span><span class="p">)</span><span class="p">)</span>
-    <span class="mac">println!</span> <span class="str">"{:?}"</span> <span class="p">(</span>first_even <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">1</span><span class="p">,</span> <span class="num">3</span><span class="p">]</span><span class="p">)</span><span class="p">)</span>
+    <span class="mac">println!</span> <span class="str">"{:?}"</span> <span class="p">(</span>first_even <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="num">1</span><span class="p">,</span> <span class="num">3</span><span class="p">,</span> <span class="num">4</span> <span class="p">]</span><span class="p">)</span><span class="p">)</span>
+    <span class="mac">println!</span> <span class="str">"{:?}"</span> <span class="p">(</span>first_even <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="num">1</span><span class="p">,</span> <span class="num">3</span> <span class="p">]</span><span class="p">)</span><span class="p">)</span>
 
     <span class="com">// Reading what is inside, safely.</span>
-    <span class="k">match</span> first_even <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">5</span><span class="p">,</span> <span class="num">6</span><span class="p">]</span><span class="p">)</span>\
+    <span class="k">match</span> first_even <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="num">5</span><span class="p">,</span> <span class="num">6</span> <span class="p">]</span><span class="p">)</span>\
         <span class="t">Some</span> n <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"found {n}"</span>
         <span class="t">None</span> <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"found nothing"</span>
 
@@ -1395,8 +1450,8 @@ so in its return type, and the caller has to deal with it.</p>
     <span class="mac">println!</span> <span class="str">"{}"</span> <span class="p">(</span>first_even <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">1</span><span class="p">]</span><span class="p">)</span> <span class="op">&lt;-</span> unwrap_or <span class="num">0</span><span class="p">)</span>
 
     <span class="com">// `?` on an Option leaves the function early when it is None.</span>
-    <span class="mac">println!</span> <span class="str">"{:?}"</span> <span class="p">(</span>doubled_first <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">4</span><span class="p">,</span> <span class="num">5</span><span class="p">]</span><span class="p">)</span><span class="p">)</span>
-    <span class="mac">println!</span> <span class="str">"{:?}"</span> <span class="p">(</span>doubled_first <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span><span class="num">1</span><span class="p">,</span> <span class="num">5</span><span class="p">]</span><span class="p">)</span><span class="p">)</span>
+    <span class="mac">println!</span> <span class="str">"{:?}"</span> <span class="p">(</span>doubled_first <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="num">4</span><span class="p">,</span> <span class="num">5</span> <span class="p">]</span><span class="p">)</span><span class="p">)</span>
+    <span class="mac">println!</span> <span class="str">"{:?}"</span> <span class="p">(</span>doubled_first <span class="p">(</span><span class="p">&amp;</span><span class="p">[</span> <span class="num">1</span><span class="p">,</span> <span class="num">5</span> <span class="p">]</span><span class="p">)</span><span class="p">)</span>
 
 <span class="k">fn</span> doubled_first <span class="p">(</span>xs<span class="p">:</span> <span class="p">&amp;</span><span class="p">[</span>i32<span class="p">]</span><span class="p">)</span> <span class="op">-&gt;</span> <span class="t">Option</span><span class="p">&lt;</span>i32<span class="p">&gt;</span><span class="p">:</span>
     <span class="k">let</span> n <span class="p">=</span> first_even xs<span class="p">?</span>
@@ -1423,7 +1478,7 @@ like any other, so the payload is juxtaposed and an expression is isolated.</p>
     <span class="t">Ok</span> n
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="k">for</span> text <span class="k">in</span> <span class="p">[</span><span class="str">"31"</span><span class="p">,</span> <span class="str">" 7 "</span><span class="p">,</span> <span class="str">"abc"</span><span class="p">,</span> <span class="str">"900"</span><span class="p">]</span><span class="p">:</span>
+    <span class="k">for</span> text <span class="k">in</span> <span class="p">[</span> <span class="str">"31"</span><span class="p">,</span> <span class="str">" 7 "</span><span class="p">,</span> <span class="str">"abc"</span><span class="p">,</span> <span class="str">"900"</span> <span class="p">]</span><span class="p">:</span>
         <span class="k">match</span> parse_age text\
             <span class="t">Ok</span> n <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"age {n}"</span>
             <span class="t">Err</span> why <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"rejected: {why}"</span></code></pre>
@@ -1452,7 +1507,8 @@ error out of it.</p>
     <span class="k">fn</span> fmt <span class="p">(</span><span class="p">&amp;</span><span class="k">self</span><span class="p">)</span> <span class="p">(</span>f<span class="p">:</span> <span class="p">&amp;</span><span class="k">mut</span> fmt<span class="p">.</span><span class="t">Formatter</span><span class="p">)</span> <span class="op">-&gt;</span> fmt<span class="p">.</span><span class="t">Result</span><span class="p">:</span>
         <span class="k">match</span> <span class="k">self</span>\
             <span class="t">ConfigError</span><span class="p">.</span><span class="t">Missing</span> key <span class="op">=&gt;</span> <span class="mac">write!</span> f <span class="str">"{key} is missing"</span>
-            <span class="t">ConfigError</span><span class="p">.</span><span class="t">Bad</span>\ key<span class="p">,</span> value <span class="op">=&gt;</span> <span class="mac">write!</span> f <span class="str">"{key} cannot be {value}"</span>
+            <span class="t">ConfigError</span><span class="p">.</span><span class="t">Bad</span>\ key<span class="p">,</span> value <span class="op">=&gt;</span>
+                <span class="mac">write!</span> f <span class="str">"{key} cannot be {value}"</span>
 
 <span class="com">// An impl with no items of its own keeps Rust's braces: there is no body</span>
 <span class="com">// to put beneath it.</span>
@@ -1462,10 +1518,12 @@ error out of it.</p>
     <span class="k">let</span> <span class="t">Some</span> text <span class="p">=</span> raw <span class="k">else</span><span class="p">:</span>
         <span class="k">return</span> <span class="t">Err</span> <span class="p">(</span><span class="t">ConfigError</span><span class="p">.</span><span class="t">Missing</span> <span class="p">(</span><span class="t">String</span><span class="p">.</span>from <span class="str">"port"</span><span class="p">)</span><span class="p">)</span>
     text <span class="op">&lt;-</span> parse<span class="defer">$</span> <span class="op">&lt;-</span> map_err <span class="p">|</span>_<span class="p">|</span><span class="p">:</span>
-        <span class="t">ConfigError</span><span class="p">.</span><span class="t">Bad</span>\ key <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"port"</span><span class="p">,</span> value <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from text
+        <span class="t">ConfigError</span><span class="p">.</span><span class="t">Bad</span>\
+            key <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from <span class="str">"port"</span>
+            value <span class="p">=</span> <span class="t">String</span><span class="p">.</span>from text
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
-    <span class="k">for</span> raw <span class="k">in</span> <span class="p">[</span><span class="t">Some</span> <span class="str">"8080"</span><span class="p">,</span> <span class="t">Some</span> <span class="str">"wat"</span><span class="p">,</span> <span class="t">None</span><span class="p">]</span><span class="p">:</span>
+    <span class="k">for</span> raw <span class="k">in</span> <span class="p">[</span> <span class="t">Some</span> <span class="str">"8080"</span><span class="p">,</span> <span class="t">Some</span> <span class="str">"wat"</span><span class="p">,</span> <span class="t">None</span> <span class="p">]</span><span class="p">:</span>
         <span class="k">match</span> port raw\
             <span class="t">Ok</span> n <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"port {n}"</span>
             <span class="t">Err</span> e <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"error: {e}"</span></code></pre>
@@ -1636,7 +1694,7 @@ transpiles the tree and cargo compiles it.</p>
     <span class="mac">println!</span> <span class="str">"the thread counted {total}"</span>
 
     <span class="com">// A channel carries values between threads.</span>
-    <span class="k">let</span> <span class="p">(</span>tx<span class="p">,</span> rx<span class="p">)</span> <span class="p">=</span> mpsc<span class="p">.</span>channel<span class="defer">$</span>
+    <span class="k">let</span> <span class="p">(</span> tx<span class="p">,</span> rx <span class="p">)</span> <span class="p">=</span> mpsc<span class="p">.</span>channel<span class="defer">$</span>
     <span class="k">for</span> id <span class="k">in</span> <span class="num">0..3</span><span class="p">:</span>
         <span class="k">let</span> tx <span class="p">=</span> tx <span class="op">&lt;-</span> clone<span class="defer">$</span>
         <span class="com">// Bound to `_`: the block's last expression is its value, and here</span>
@@ -1765,7 +1823,7 @@ existing crate is brought across.</p>
     <span class="mac">println!</span> <span class="str">"{:?}"</span> odd_big
 
     <span class="com">// Several `for`s nest, and an inner condition sees the outer name.</span>
-    <span class="k">let</span> pairs<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span>i32<span class="p">,</span> i32<span class="p">)</span><span class="p">&gt;</span> <span class="p">=</span> <span class="p">(</span>g<span class="p">~</span> <span class="p">(</span>x<span class="p">,</span> y<span class="p">)</span> <span class="k">for</span> x <span class="k">in</span> <span class="num">1..4</span> <span class="k">for</span> y <span class="k">in</span> <span class="num">1..4</span> <span class="k">if</span> y <span class="p">&gt;</span> x<span class="p">)</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
+    <span class="k">let</span> pairs<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span> i32<span class="p">,</span> i32 <span class="p">)</span><span class="p">&gt;</span> <span class="p">=</span> <span class="p">(</span>g<span class="p">~</span> <span class="p">(</span>x<span class="p">,</span> y<span class="p">)</span> <span class="k">for</span> x <span class="k">in</span> <span class="num">1..4</span> <span class="k">for</span> y <span class="k">in</span> <span class="num">1..4</span> <span class="k">if</span> y <span class="p">&gt;</span> x<span class="p">)</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
     <span class="mac">println!</span> <span class="str">"{:?}"</span> pairs</code></pre>
 <pre class="code"><code>[1, 4, 9, 16, 25]
 [11, 13, 15, 17, 19]
@@ -1786,7 +1844,7 @@ it takes the iterable by value; write <code>xs &lt;- iter$</code> to borrow inst
     <span class="mac">println!</span> <span class="str">"{picked:?}"</span>
 
     <span class="com">// A condition sees every name bound so far: `y &gt; x` uses both.</span>
-    <span class="k">let</span> rising<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span>i32<span class="p">,</span> i32<span class="p">)</span><span class="p">&gt;</span> <span class="p">=</span> <span class="p">(</span>g<span class="p">~</span> <span class="p">(</span>x<span class="p">,</span> y<span class="p">)</span> <span class="k">for</span> x <span class="k">in</span> <span class="num">1..4</span> <span class="k">for</span> y <span class="k">in</span> <span class="num">1..4</span> <span class="k">if</span> y <span class="p">&gt;</span> x<span class="p">)</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
+    <span class="k">let</span> rising<span class="p">:</span> <span class="t">Vec</span><span class="p">&lt;</span><span class="p">(</span> i32<span class="p">,</span> i32 <span class="p">)</span><span class="p">&gt;</span> <span class="p">=</span> <span class="p">(</span>g<span class="p">~</span> <span class="p">(</span>x<span class="p">,</span> y<span class="p">)</span> <span class="k">for</span> x <span class="k">in</span> <span class="num">1..4</span> <span class="k">for</span> y <span class="k">in</span> <span class="num">1..4</span> <span class="k">if</span> y <span class="p">&gt;</span> x<span class="p">)</span> <span class="op">&lt;-</span> collect<span class="defer">$</span>
     <span class="mac">println!</span> <span class="str">"{rising:?}"</span></code></pre>
 <pre class="code"><code>[3, 9, 15, 21, 27]
 [(1, 2), (1, 3), (2, 3)]</code></pre>
@@ -2019,7 +2077,7 @@ still there on the next line. Without it, the product would consume them.</p>
 <pre class="code"><code># Hrs.toml
 [dependencies]
 hrs_std = "0.1"</code></pre>
-<pre class="code harsh"><code><span class="k">use</span> hrs_std<span class="p">.</span><span class="p">(</span><span class="t">UniformScaling</span><span class="p">,</span> <span class="t">I</span><span class="p">)</span>
+<pre class="code harsh"><code><span class="k">use</span> hrs_std<span class="p">.</span><span class="p">(</span> <span class="t">UniformScaling</span><span class="p">,</span> <span class="t">I</span> <span class="p">)</span>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     <span class="k">let</span> a <span class="p">=</span> m<span class="p">~</span> <span class="p">[</span><span class="num">1</span> <span class="num">2</span><span class="p">;</span> <span class="num">3</span> <span class="num">4</span><span class="p">]</span>
@@ -2103,10 +2161,11 @@ hrs_std = "0.1"</code></pre>
     <span class="k">let</span> x <span class="p">=</span> a <span class="op">&lt;-</span> solve <span class="p">(</span><span class="p">&amp;</span>b<span class="p">)</span>
     <span class="mac">println!</span> <span class="str">"x = {:.1} {:.1}"</span> x<span class="p">[</span><span class="num">0</span><span class="p">]</span> x<span class="p">[</span><span class="num">1</span><span class="p">]</span>
     <span class="com">// Not sure: the caller decides what a failure means.</span>
-    <span class="k">for</span> m <span class="k">in</span> <span class="p">[</span><span class="p">&amp;</span>a<span class="p">,</span> <span class="p">&amp;</span>flat<span class="p">]</span><span class="p">:</span>
+    <span class="k">for</span> m <span class="k">in</span> <span class="p">[</span> <span class="p">&amp;</span>a<span class="p">,</span> <span class="p">&amp;</span>flat <span class="p">]</span><span class="p">:</span>
         <span class="k">match</span> m <span class="op">&lt;-</span> try_solve <span class="p">(</span><span class="p">&amp;</span>b<span class="p">)</span>\
             <span class="t">Ok</span> x <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"solved: {:.1} {:.1}"</span> x<span class="p">[</span><span class="num">0</span><span class="p">]</span> x<span class="p">[</span><span class="num">1</span><span class="p">]</span>
-            <span class="t">Err</span> <span class="t">LinAlgError</span><span class="p">.</span><span class="t">Singular</span> <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"no single solution: the matrix is singular"</span>
+            <span class="t">Err</span> <span class="t">LinAlgError</span><span class="p">.</span><span class="t">Singular</span> <span class="op">=&gt;</span>
+                <span class="mac">println!</span> <span class="str">"no single solution: the matrix is singular"</span>
             <span class="t">Err</span> e <span class="op">=&gt;</span> <span class="mac">println!</span> <span class="str">"{e}"</span>
     <span class="k">let</span> short <span class="p">=</span> v<span class="p">~</span> <span class="p">[</span><span class="num">1.0</span><span class="p">,</span> <span class="num">2.0</span><span class="p">,</span> <span class="num">3.0</span><span class="p">]</span>
     <span class="k">if</span> <span class="k">let</span> <span class="t">Err</span> e <span class="p">=</span> a <span class="op">&lt;-</span> try_solve <span class="p">(</span><span class="p">&amp;</span>short<span class="p">)</span><span class="p">:</span>
@@ -2123,7 +2182,7 @@ hrs_std = "0.1"</code></pre>
 
 <span class="k">fn</span> main<span class="defer">$</span><span class="p">:</span>
     <span class="com">// Hours studied, and the score each student got.</span>
-    <span class="k">let</span> hours <span class="p">=</span> <span class="p">[</span><span class="num">1.0</span><span class="p">,</span> <span class="num">2.0</span><span class="p">,</span> <span class="num">3.0</span><span class="p">,</span> <span class="num">4.0</span><span class="p">,</span> <span class="num">5.0</span><span class="p">,</span> <span class="num">6.0</span><span class="p">]</span>
+    <span class="k">let</span> hours <span class="p">=</span> <span class="p">[</span> <span class="num">1.0</span><span class="p">,</span> <span class="num">2.0</span><span class="p">,</span> <span class="num">3.0</span><span class="p">,</span> <span class="num">4.0</span><span class="p">,</span> <span class="num">5.0</span><span class="p">,</span> <span class="num">6.0</span> <span class="p">]</span>
     <span class="k">let</span> score <span class="p">=</span> v<span class="p">~</span> <span class="p">[</span><span class="num">52.0</span><span class="p">,</span> <span class="num">55.0</span><span class="p">,</span> <span class="num">61.0</span><span class="p">,</span> <span class="num">64.0</span><span class="p">,</span> <span class="num">70.0</span><span class="p">,</span> <span class="num">73.0</span><span class="p">]</span>
 
     <span class="com">// The design matrix, one row per student: a 1 for the intercept,</span>
@@ -2137,30 +2196,9 @@ hrs_std = "0.1"</code></pre>
     <span class="k">let</span> fitted <span class="p">=</span> <span class="p">&amp;</span>x <span class="p">*</span> <span class="p">&amp;</span>beta
     <span class="mac">println!</span> <span class="str">"residual {:.2}"</span> <span class="p">(</span><span class="p">(</span><span class="p">&amp;</span>score <span class="p">-</span> <span class="p">&amp;</span>fitted<span class="p">)</span> <span class="op">&lt;-</span> norm<span class="defer">$</span><span class="p">)</span>
     <span class="mac">println!</span> <span class="str">"7 hours: {:.1}"</span> <span class="p">(</span>beta<span class="p">[</span><span class="num">0</span><span class="p">]</span> <span class="p">+</span> beta<span class="p">[</span><span class="num">1</span><span class="p">]</span> <span class="p">*</span> <span class="num">7.0</span><span class="p">)</span></code></pre>
-<pre class="code"><code>warning[unused_parens]: unnecessary parentheses around closure body
-  --&gt; /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:10:38
-   |
-10 |     let x = Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
-   |                                      ^
-12 |     // Julia's `β = X \ y`: for a tall matrix, the least-squares fit.
-   |         ^
-   = note: in the expansion of `hrs_std.g~` called at /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:12:56
-12 |     // Julia's `β = X \ y`: for a tall matrix, the least-squares fit.
-   = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
-   = help: remove these parentheses (hrs 10:38)
-
-warning[unused_parens]: unnecessary parentheses around closure body
-  --&gt; /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:10:37
-   |
-10 |     let x = Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
-   |                                     ^
-   |                                                ^
-   = help: remove these parentheses (hrs 10:37)
-
-score = 47.20 + 4.37 × hours
+<pre class="code"><code>score = 47.20 + 4.37 × hours
 residual 1.76
-7 hours: 77.8
-hrs: 0 error(s), 2 warning(s)</code></pre>
+7 hours: 77.8</code></pre>
 <p>With more rows than columns, <code>solve</code> returns the least-squares fit, as Julia's
 <code>X \ y</code> does: linear regression in one line, with the design matrix built by
 a comprehension. Chapter 16 of the Book explains each step.</p>

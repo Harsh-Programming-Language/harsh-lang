@@ -210,7 +210,7 @@ fn join_with (separator: &str) (items: &[&str]) -> String:
     items <- join separator
 
 fn main$:
-    let items = ["alpha", "beta", "gamma"]
+    let items = [ "alpha", "beta", "gamma" ]
     // A strategy from an ordinary function, by partial application.
     let commas = ", " |> join_with
     let lines = "\n  " |> join_with

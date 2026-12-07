@@ -13,11 +13,11 @@ fn first_even (xs: &[i32]) -> Option<i32>:
     None
 
 fn main$:
-    println! "{:?}" (first_even (&[1, 3, 4]))
-    println! "{:?}" (first_even (&[1, 3]))
+    println! "{:?}" (first_even (&[ 1, 3, 4 ]))
+    println! "{:?}" (first_even (&[ 1, 3 ]))
 
     // Reading what is inside, safely.
-    match first_even (&[5, 6])\
+    match first_even (&[ 5, 6 ])\
         Some n => println! "found {n}"
         None => println! "found nothing"
 
@@ -25,8 +25,8 @@ fn main$:
     println! "{}" (first_even (&[1]) <- unwrap_or 0)
 
     // `?` on an Option leaves the function early when it is None.
-    println! "{:?}" (doubled_first (&[4, 5]))
-    println! "{:?}" (doubled_first (&[1, 5]))
+    println! "{:?}" (doubled_first (&[ 4, 5 ]))
+    println! "{:?}" (doubled_first (&[ 1, 5 ]))
 
 fn doubled_first (xs: &[i32]) -> Option<i32>:
     let n = first_even xs?
@@ -62,7 +62,7 @@ fn parse_age (text: &str) -> Result<u32, String>:
     Ok n
 
 fn main$:
-    for text in ["31", " 7 ", "abc", "900"]:
+    for text in [ "31", " 7 ", "abc", "900" ]:
         match parse_age text\
             Ok n => println! "age {n}"
             Err why => println! "rejected: {why}"
@@ -100,7 +100,8 @@ impl fmt.Display for ConfigError
     fn fmt (&self) (f: &mut fmt.Formatter) -> fmt.Result:
         match self\
             ConfigError.Missing key => write! f "{key} is missing"
-            ConfigError.Bad\ key, value => write! f "{key} cannot be {value}"
+            ConfigError.Bad\ key, value =>
+                write! f "{key} cannot be {value}"
 
 // An impl with no items of its own keeps Rust's braces: there is no body
 // to put beneath it.
@@ -110,10 +111,12 @@ fn port (raw: Option<&str>) -> Result<u16, ConfigError>:
     let Some text = raw else:
         return Err (ConfigError.Missing (String.from "port"))
     text <- parse$ <- map_err |_|:
-        ConfigError.Bad\ key = String.from "port", value = String.from text
+        ConfigError.Bad\
+            key = String.from "port"
+            value = String.from text
 
 fn main$:
-    for raw in [Some "8080", Some "wat", None]:
+    for raw in [ Some "8080", Some "wat", None ]:
         match port raw\
             Ok n => println! "port {n}"
             Err e => println! "error: {e}"

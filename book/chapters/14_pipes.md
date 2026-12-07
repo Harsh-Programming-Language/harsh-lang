@@ -268,8 +268,45 @@ fn main$:
 
 `|p| discount 0.2 (*p)` names `p` twice to say what `0.2 |> discount` says once. When the closure transforms its argument on the way in — `p + 5.0` — it is doing work the pipe cannot, and it stays. That is the whole rule: reach for a partial when the argument passes through untouched, and a closure when it does not.
 
-## 14.7 What you have
+## 14.7 Composition
 
-`|>` hands the values on its left to the function on its right; `<|` hands the values on its right to the function on its left. Each side of a pipe is a list of atoms, so anything with an operator in it — a chain, an `&`, a closure — is isolated first. Give a function fewer values than it takes and the rest are deferred: `|>` fills from the left, `<|` from the right, both at once leave a hole in the middle, and the result is a closure over what was not filled — a value to bind, pass to `map` or `filter`, or return. Give it more and Harsh refuses. Harsh counts the parameters of the functions in your project; for functions it cannot see, a pipe is a plain call.
+A pipe needs the value: `x |> f |> g` is `g(f(x))`. To make the new function itself, before any value exists, compose. `f <<| g` is "f after g", the mathematical `f ∘ g`: g runs first. `g |>> f` is the same function written in the pipes' order. `•` (U+2022, the bullet: **Option + 8** on a Mac, **Alt + 7** on Windows) is `<<|` too, the quick way to type it; and `∘` (U+2218, the ring operator) is accepted as well, the form a ligature font may draw for either. The degree sign `°` is not composition, and Harsh says so:
+
+```rust harsh
+fn trim (s: &str) -> String:
+    s <- trim$ <- to_string$
+
+fn shout (s: String) -> String:
+    s <- to_uppercase$
+
+fn exclaim (s: String) -> String:
+    format! "{s}!"
+
+fn main$:
+    // f <<| g is "f after g": g runs first, as in mathematics.
+    let loud = exclaim <<| shout <<| trim
+    // g |>> f is the same function in the pipes' order.
+    let loud2 = trim |>> shout |>> exclaim
+    // • (Option-8 on a Mac) is <<| too; so is ∘, where it can be typed.
+    let loud3 = exclaim • shout • trim
+    let words = vec! "  hi " " ho"
+    let all: Vec<String> =
+        words <- into_iter$
+              <- map (exclaim <<| shout <<| trim)
+              <- collect$
+    println! "{} {} {} {:?}" (loud "  hey ") (loud2 "yo") (loud3 " ok") all
+```
+
+```text
+HEY! YO! OK! ["HI!", "HO!"]
+```
+
+The result is a function like any other: bind it, or pass it straight to `map`. A chain reads one way, so `exclaim <<| shout <<| trim` runs `trim`, then `shout`, then `exclaim`; mixing `<<|` and `|>>` in one chain is refused. Each side is one atom, so a partial is isolated, `(5 |> add) <<| g`.
+
+The pipes cannot compose: `f |> g` hands the function `f` to `g`, which is what `f |> apply_twice` must mean when `apply_twice` takes a function. That is why composition has its own operators. Without them, it is a closure: `|x| x |> trim |> shout |> exclaim`.
+
+## 14.8 What you have
+
+`|>` hands the values on its left to the function on its right; `<|` hands the values on its right to the function on its left. `<<|` (or `∘`) and `|>>` compose two functions into a third, with no value yet. Each side of a pipe is a list of atoms, so anything with an operator in it — a chain, an `&`, a closure — is isolated first. Give a function fewer values than it takes and the rest are deferred: `|>` fills from the left, `<|` from the right, both at once leave a hole in the middle, and the result is a closure over what was not filled — a value to bind, pass to `map` or `filter`, or return. Give it more and Harsh refuses. Harsh counts the parameters of the functions in your project; for functions it cannot see, a pipe is a plain call.
 
 Next: generator comprehensions — building a collection by saying what goes in it.

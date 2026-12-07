@@ -1,6 +1,7 @@
 fn f (v: Vec<i32>) -> usize:
-    v <- iter$ <- map (|x|:
-                           x * 2)
+    v <- iter$
+      <- map (|x|:
+                  x * 2)
       <- filter (|x| x > &2)
       <- count$
 

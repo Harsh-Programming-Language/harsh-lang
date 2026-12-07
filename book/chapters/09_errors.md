@@ -14,7 +14,7 @@ fn main$:
 
 ```text
 about to fail
-thread 'main' (16627) panicked at panic.hrs:4:
+thread 'main' (8359) panicked at panic.hrs:4:
 crash and burn
 ```
 
@@ -30,7 +30,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (16643) panicked at panic_index.hrs:4:
+thread 'main' (8375) panicked at panic_index.hrs:4:
 index out of bounds: the len is 3 but the index is 99
 ```
 
@@ -63,7 +63,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (16659) panicked at result_match.hrs:10:
+thread 'main' (8391) panicked at result_match.hrs:10:
 Problem opening the file: Os { code: 2, kind: NotFound, message: "No such file or directory" }
 ```
 
@@ -112,7 +112,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (16691) panicked at unwrap_expect.hrs:5:
+thread 'main' (8423) panicked at unwrap_expect.hrs:5:
 called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
 ```
 
@@ -130,7 +130,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (16707) panicked at expect.hrs:7:
+thread 'main' (8439) panicked at expect.hrs:7:
 hello.txt should be included in this project: Os { code: 2, kind: NotFound, message: "No such file or directory" }
 ```
 
@@ -142,7 +142,7 @@ The usual answer is that the function that hit the error is not the one that kno
 
 ```rust harsh
 use std.fs.File
-use std.io.(self, Read)
+use std.io.( self, Read )
 
 fn read_username_from_file$ -> Result<String, io.Error>:
     let username_file_result = File.open "hello.txt"
@@ -176,7 +176,7 @@ The function returns `Result<String, io.Error>`; each step that can fail is matc
 
 ```rust harsh
 use std.fs.File
-use std.io.(self, Read)
+use std.io.( self, Read )
 
 fn read_username_from_file$ -> Result<String, io.Error>:
     let mut username = String.new$
@@ -298,7 +298,7 @@ fn main$:
 
 ```text
 50
-thread 'main' (16801) panicked at guess_validate.hrs:9:
+thread 'main' (8533) panicked at guess_validate.hrs:9:
 Guess value must be between 1 and 100, got 200.
 ```
 

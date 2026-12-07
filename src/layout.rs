@@ -65,10 +65,6 @@ pub struct Group {
     /// The body starts on the line after the opener (and so is written as
     /// indented lines) rather than on the opener's line.
     pub body_own_line: bool,
-    /// An attribute value isolated in parens, `on:click=(|| body)`: the
-    /// parens are optional grouping and are not emitted. Left from the
-    /// markup form; nothing sets it any more.
-    pub bare: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -405,8 +401,40 @@ fn logical_lines(pls: Vec<(PLine, usize)>) -> Vec<Line> {
             }
         }
 
-        // The tail rejoins the statement whose block just closed.
-        if let Some(t) = tail {
+        // The tail rejoins the statement whose block just closed. A `)` in
+        // it that closes the next block out -- `value += 1))`, two blocks
+        // closing on one line -- splits it again: each part rejoins its own
+        // header, innermost first (a logic error until 2026-11-30: the outer
+        // `)` was kept inside the inner statement, and the braces came out
+        // in the wrong order).
+        let mut pending_tail = tail.map(|t| (t, closed_header));
+        while let Some((mut t, closed_header)) = pending_tail.take() {
+            {
+                let outer = *baseline.last().unwrap_or(&0);
+                if outer > 0 {
+                    let mut d = base;
+                    let mut at = None;
+                    for (i, x) in t.iter().enumerate() {
+                        match x.kind {
+                            Tk::Open(_) => d += 1,
+                            Tk::Close(_) => {
+                                d = d.saturating_sub(1);
+                                if d < outer && i > 0 {
+                                    at = Some(i);
+                                    break;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(i) = at {
+                        let rest = t.split_off(i);
+                        baseline.pop();
+                        let hdr = paren_headers.pop();
+                        pending_tail = Some((rest, hdr));
+                    }
+                }
+            }
             if let Some(c) = cur.take() {
                 out.push(c);
             }
@@ -538,7 +566,7 @@ fn classify(header: &[Token], outer: BlockKind) -> BlockKind {
         }
     }
     let scan: &[&Token] = match eq_at {
-        Some(i) => &sig[i + 1..],
+        Some(i) => &sig[(i + 1)..],
         None => &sig[..],
     };
 
@@ -716,6 +744,45 @@ fn check_backslash_head(sig: &[&Token]) -> Result<(), LayoutError> {
                 });
             }
         }
+        // A literal as an item of an array or a tuple is isolated (the
+        // user's ruling, 2026-11-30, refused from 0.11.0): the bracket's
+        // commas and the literal's are two kinds, `[ E.A, E.P\ x = 1, y = 2 ]`
+        // is one item or two. After `(` the parens are its isolation.
+        {
+            let mut h = i - 1;
+            while h >= 2 && matches!(sig[h - 1].kind, Tk::Dot | Tk::PathSep) && sig[h - 2].kind == Tk::Ident {
+                h -= 2;
+            }
+            let after = if h > 0 { Some(sig[h - 1]) } else { None };
+            // The group the literal stands in, and whether it is a macro's.
+            let mut d = 0i32;
+            let mut g = None;
+            for k in (0..h).rev() {
+                match sig[k].kind {
+                    Tk::Close(_) => d += 1,
+                    Tk::Open(_) => {
+                        if d == 0 {
+                            g = Some(k);
+                            break;
+                        }
+                        d -= 1;
+                    }
+                    _ => {}
+                }
+            }
+            let collection = g.map_or(false, |g| matches!(sig[g].kind, Tk::Open('[') | Tk::Open('(')) && !(g > 0 && sig[g - 1].text == "!"));
+            let item = after.map_or(false, |p| p.kind == Tk::Comma || p.kind == Tk::Open('['));
+            let in_stream = sig[..h].iter().any(|t| t.tilde);
+            if collection && item && !in_stream && sig[h].kind == Tk::Ident {
+                let head: String = sig[h..i].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join("").replace("::", ".");
+                return Err(LayoutError {
+                    msg: format!(
+                        "a literal inside an array or a tuple is isolated: `({head}\\ …)` -- the bracket's commas and the literal's are two kinds, and only the parens tell them apart; which items you meant is yours to write"
+                    ),
+                    span: sig[h].span,
+                });
+            }
+        }
         // The list this `\` opens on its line: to the end of the line, or
         // to the `)` closing a group opened before it; a pattern after `let`
         // (`let P\ x, y = ..`) ends at the binding's `=`.
@@ -726,7 +793,7 @@ fn check_backslash_head(sig: &[&Token]) -> Result<(), LayoutError> {
         let arm_pattern = {
             let mut d = 0i32;
             let mut found = false;
-            for t in &sig[i + 1..] {
+            for t in &sig[(i + 1)..] {
                 match t.kind {
                     Tk::Open(_) => d += 1,
                     Tk::Close(_) => d -= 1,
@@ -799,7 +866,7 @@ fn check_backslash_head(sig: &[&Token]) -> Result<(), LayoutError> {
         // parenthesised. Its fields on their own lines need no parentheses:
         // the line ends it.
         let mut d = 0i32;
-        for t in &sig[i + 1..end] {
+        for t in &sig[(i + 1)..end] {
             match t.kind {
                 Tk::Open(_) => d += 1,
                 Tk::Close(_) => d -= 1,
@@ -1023,7 +1090,7 @@ fn check_inline_if_block_else(sig: &[&Token]) -> Result<(), LayoutError> {
     }
     let mut depth = 0i32;
     let mut after_if = false;
-    for t in &sig[..n - 2] {
+    for t in &sig[..(n - 2)] {
         match t.kind {
             Tk::Open(_) => depth += 1,
             Tk::Close(_) => depth -= 1,
@@ -1042,11 +1109,11 @@ fn check_inline_if_block_else(sig: &[&Token]) -> Result<(), LayoutError> {
     Ok(())
 }
 
-/// `<-` is written with a space on each side (the user, 2026-10-04): written
-/// tight, `x<-y` or `x<-1`, it is the comparison `x < -y` misspelt, and
-/// `x<-y` compiles silently as a field access when `x` has a field `y` of
-/// the comparison's type. A comparison with a negative is `x < -y`, as in
-/// Rust, which lexes `<-` as one token too.
+/// `<-` is Rust's `.`, always (the user, 2026-12-02): `x<-y` is the field or
+/// method `x.y`, never the comparison, which is written `x < -y` (a
+/// one-sided `x< -y` is refused since the rulings of 2026-12-03). It is tight on both sides or spaced on both:
+/// `x<- y` and `x <-y` say nothing more and are refused. (2026-10-04 refused
+/// every tight form, after `t<-below` compiled as a field access.)
 /// And a name follows it, always.
 fn check_arrow_spacing(sig: &[&Token]) -> Result<(), LayoutError> {
     for (k, t) in sig.iter().enumerate() {
@@ -1055,9 +1122,9 @@ fn check_arrow_spacing(sig: &[&Token]) -> Result<(), LayoutError> {
         }
         let tight_left = t.line_start.is_none() && k > 0 && sig[k - 1].span.hi == t.span.lo && sig[k - 1].line == t.line;
         let tight_right = sig.get(k + 1).map_or(false, |n| n.span.lo == t.span.hi && n.line == t.line);
-        if tight_left || tight_right {
+        if tight_left != tight_right && t.line_start.is_none() {
             return Err(LayoutError {
-                msg: "`<-` is written with a space on each side: `value <- method`; a comparison with a negative is `value < -x`, with a space between `<` and `-`".into(),
+                msg: "`<-` is written tight on both sides, `value<-method`, or spaced on both, `value <- method`; a comparison with a negative is `value < -x`".into(),
                 span: t.span,
             });
         }
@@ -1072,54 +1139,6 @@ fn check_arrow_spacing(sig: &[&Token]) -> Result<(), LayoutError> {
                     span: n.span,
                 });
             }
-        }
-    }
-    Ok(())
-}
-
-/// `show (pair s).0`: a group as an argument, with a tuple index after it.
-/// The index would apply to the call's result -- `show(pair(s)).0` -- which
-/// may compile with another meaning, so the form is refused, naming the
-/// isolated one (the user, 2026-10-06).
-fn check_indexed_group_argument(sig: &[&Token]) -> Result<(), LayoutError> {
-    for c in 0..sig.len().saturating_sub(1) {
-        if sig[c].kind != Tk::Close(')') || sig[c + 1].kind != Tk::TupleIdx || sig[c + 1].span.lo != sig[c].span.hi {
-            continue;
-        }
-        let mut d = 0i32;
-        let mut open = None;
-        for k in (0..=c).rev() {
-            match sig[k].kind {
-                Tk::Close(_) => d += 1,
-                Tk::Open(_) => {
-                    d -= 1;
-                    if d == 0 {
-                        open = Some(k);
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let Some(o) = open else { continue };
-        // An empty group is a call with no arguments, `unwrap$.1` -- an atom
-        // with its index, never an argument group.
-        if o == 0 || o + 1 == c {
-            continue;
-        }
-        let p = sig[o - 1];
-        let argument = match p.kind {
-            Tk::Ident => !crate::rules::is_keyword(&p.text),
-            Tk::Int | Tk::Float | Tk::Str | Tk::Char | Tk::Close(_) => true,
-            _ => p.text == "$",
-        };
-        if argument {
-            let src_group: String = sig[o..=c + 1].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
-            let shown = src_group.replace("( ", "(").replace(" )", ")").replace(" .", ".");
-            return Err(LayoutError {
-                msg: format!("`{shown}` as an argument: the index would apply to the call's result. Isolate the whole argument: `({shown})`"),
-                span: sig[c + 1].span,
-            });
         }
     }
     Ok(())
@@ -1159,8 +1178,7 @@ fn check_old_marks(ln: &Line, outer: BlockKind) -> Result<(), LayoutError> {
     check_trailing_semi(&sig, outer)?;
     check_closure_params(&sig)?;
     check_arrow_spacing(&sig)?;
-                    check_indexed_group_argument(&sig)?;
-    check_inline_if_block_else(&sig)?;
+                    check_inline_if_block_else(&sig)?;
     check_inline_old_marks(&sig)?;
     check_backslash_head(&sig)?;
     // A declaration or item header may end in neither `:` nor `do` (nor
@@ -1256,7 +1274,7 @@ fn check_old_marks(ln: &Line, outer: BlockKind) -> Result<(), LayoutError> {
         && sig[k].kind == Tk::Ident
         && matches!(sig[k].text.as_str(), "impl" | "trait" | "mod" | "extern")
     {
-        let head: String = sig[k..sig.len() - 1]
+        let head: String = sig[k..(sig.len() - 1)]
             .iter()
             .map(|t| t.text.as_str())
             .collect::<Vec<_>>()
@@ -1288,7 +1306,32 @@ fn check_old_inline_literal(ln: &Line, outer: BlockKind) -> Result<(), LayoutErr
     let value_position = matches!(outer, BlockKind::Stmts | BlockKind::Macro | BlockKind::Rep | BlockKind::Lit | BlockKind::Arms);
     let sig: Vec<&Token> = ln.toks.iter().filter(|t| !t.is_comment()).collect();
     let mut stack: Vec<char> = Vec::new();
+    // A closure's parameter list, between its bars: `|m: String, a: u32|`
+    // declares parameters, and `a: u32` there is no old literal (found
+    // 2026-12-04: `|m: String, a: u32| E\ msg = m` was refused, naming `a`).
+    let mut bars_at: Option<usize> = None;
     for (i, t) in sig.iter().enumerate() {
+        if t.kind == Tk::Punct && t.text == "|" {
+            if bars_at == Some(stack.len()) {
+                bars_at = None;
+            } else if bars_at.is_none() {
+                let opens = i == 0 || sig[i - 1].is_kw("move") || !closes_operand(sig[i - 1]);
+                if opens {
+                    bars_at = Some(stack.len());
+                }
+            }
+            continue;
+        }
+        if bars_at.is_some() {
+            match t.kind {
+                Tk::Open(c) => stack.push(c),
+                Tk::Close(_) => {
+                    stack.pop();
+                }
+                _ => {}
+            }
+            continue;
+        }
         match t.kind {
             Tk::Open(c) => stack.push(c),
             Tk::Close(_) => {
@@ -1356,7 +1399,7 @@ fn literal_at(sig: &[&Token], colon: usize, line_start_allowed: bool) -> bool {
         let mut d = 0i32;
         let mut commas = 0;
         let mut colons = 0;
-        for t in &sig[colon + 1..] {
+        for t in &sig[(colon + 1)..] {
             match t.kind {
                 Tk::Open(_) => d += 1,
                 Tk::Close(_) => {
@@ -1605,7 +1648,7 @@ pub fn pattern_backslash(toks: &[Token], from: usize, to: usize, i: usize) -> bo
     }
     // A `=>` after it at depth zero: a match arm's pattern.
     let mut d = 0i32;
-    for &k in &sig[pos + 1..] {
+    for &k in &sig[(pos + 1)..] {
         match toks[k].kind {
             Tk::Open(_) => d += 1,
             Tk::Close(_) => {
@@ -1641,7 +1684,7 @@ fn expand_inline(toks: &[Token], from: usize, to: usize, kind: BlockKind, proto:
             // "discard this block's tail value" -- and stays with its
             // statement, exactly as it does on the last line of an indented
             // block: `do: f$;` is `{ f(); }`, not `{ f() }`.
-            Tk::Semi if d == 0 && sep == Tk::Semi && toks[i + 1..to].iter().all(|t| t.is_comment()) => {
+            Tk::Semi if d == 0 && sep == Tk::Semi && toks[(i + 1)..to].iter().all(|t| t.is_comment()) => {
                 items.push((start, i + 1));
                 start = to;
             }
@@ -1724,7 +1767,7 @@ fn expand_item(toks: &[Token], from: usize, to: usize, outer: BlockKind, proto: 
     // And a `{` right after the colon opens a second block inside the
     // first: `if c: { .. }` is `if c { { .. } }`, and with an `else` the
     // nesting goes wrong. Braces open the block on their own.
-    if let Some(t) = toks[colon + 1..to].iter().find(|t| !t.is_comment()) {
+    if let Some(t) = toks[(colon + 1)..to].iter().find(|t| !t.is_comment()) {
         if t.kind == Tk::Open('{') {
             return Err(LayoutError {
                 msg: "braces already open a block; write `if c { .. }`, not `if c: { .. }`".into(),
@@ -1741,7 +1784,7 @@ fn expand_item(toks: &[Token], from: usize, to: usize, outer: BlockKind, proto: 
         match toks[i].kind {
             Tk::Open(_) => d += 1,
             Tk::Close(_) => d -= 1,
-            Tk::Semi if d == 0 && i + 1 < stop && !toks[i + 1..stop].iter().all(|t| t.is_comment()) => {
+            Tk::Semi if d == 0 && i + 1 < stop && !toks[(i + 1)..stop].iter().all(|t| t.is_comment()) => {
                 return Err(LayoutError {
                     msg: "an inline block holds one expression; for several statements, use braces on one line, `if c { f(); g() }`, or the indented form".into(),
                     span: toks[i].span,
@@ -1918,16 +1961,21 @@ pub fn build_with(
     // The pipes become ordinary calls (or closures) before anything else
     // looks at the tokens, so the rest of the pipeline needs no knowledge of
     // them. Partials bound by `let` are remembered so pipes compose.
-    let mut partials = std::collections::HashMap::new();
-    for l in &mut lines {
+    let mut partials = Vec::with_capacity(lines.len());
+    let scopes = crate::juxt::pipe_lines(&lines.iter().map(|l| (l.indent, l.toks.as_slice())).collect::<Vec<_>>());
+    for (l, scope) in lines.iter_mut().zip(&scopes) {
         // `f$` first: it is a synthetic `()` by the time the pipes look.
         // `a .* b` first: what it becomes is ordinary tokens to all the rest.
-        let toks = crate::juxt::rewrite_dotted(&l.toks);
+        // `||+ 1||` first: a section is an ordinary closure to all the rest.
+        let toks = crate::juxt::rewrite_sections(&l.toks)
+            .and_then(|t| crate::juxt::rewrite_compose(&t))
+            .map_err(|e| LayoutError { msg: e.msg, span: e.span })?;
+        let toks = crate::juxt::rewrite_dotted(&toks);
         // `a[i, j]`: the axes become the tuple Rust's `Index` takes.
         let toks = crate::juxt::rewrite_comma_index(&toks);
         let toks = crate::juxt::rewrite_dollar(&toks)
             .map_err(|e| LayoutError { msg: e.msg, span: e.span })?;
-        let toks = crate::juxt::rewrite_pipes(&toks, arities, &mut partials)
+        let toks = scope.rewrite(&toks, arities, &mut partials)
             .map_err(|e| LayoutError { msg: e.msg, span: e.span })?;
         // `f<>` last: the pipes have treated it as the one function it is.
         l.toks = crate::juxt::rewrite_each(&toks)
@@ -1995,7 +2043,7 @@ fn check_braces(lines: &[Line]) -> Result<(), LayoutError> {
             // begins no line: the block is on one line (found 2026-09-25, the
             // converter's field-value gap; `line` records where the string
             // ends, which a comparison of physical lines tripped on).
-            let spans_lines = t[i + 1..=j].iter().any(|x| x.line_start.is_some());
+            let spans_lines = t[(i + 1)..=j].iter().any(|x| x.line_start.is_some());
             if literal {
                 let name: String = literal_path(t, i).iter().map(|k| t[*k].text.clone()).collect::<Vec<_>>().join("");
                 return Err(LayoutError {
@@ -2014,7 +2062,7 @@ fn check_braces(lines: &[Line]) -> Result<(), LayoutError> {
                     let fields = {
                         let mut d = 0i32;
                         let mut found = false;
-                        for k in i + 1..j {
+                        for k in (i + 1)..j {
                             match t[k].kind {
                                 Tk::Open(_) => d += 1,
                                 Tk::Close(_) => d -= 1,
@@ -2085,11 +2133,11 @@ fn braced_pattern(t: &[Token], open: usize, close: usize) -> Option<String> {
     if p.kind != Tk::Ident || crate::rules::is_keyword(&p.text) {
         return None;
     }
-    if t[open + 1..close].iter().all(|x| x.is_comment()) {
+    if t[(open + 1)..close].iter().all(|x| x.is_comment()) {
         return None;
     }
     let mut d = 0i32;
-    for x in &t[close + 1..] {
+    for x in &t[(close + 1)..] {
         match x.kind {
             Tk::Open(_) => d += 1,
             Tk::Close(_) => d -= 1,
@@ -2113,7 +2161,7 @@ fn braced_pattern(t: &[Token], open: usize, close: usize) -> Option<String> {
 /// p`, `P { x } =>`), not a declaration. Returns the name.
 fn block_after_name(t: &[Token], open: usize, close: usize) -> Option<String> {
     // `Empty {}` is a record with no fields -- a value, never a block.
-    if t[open + 1..close].iter().all(|x| x.is_comment()) {
+    if t[(open + 1)..close].iter().all(|x| x.is_comment()) {
         return None;
     }
     let prev = (0..open).rev().find(|&k| !t[k].is_comment())?;
@@ -2136,7 +2184,7 @@ fn block_after_name(t: &[Token], open: usize, close: usize) -> Option<String> {
     // A pattern at any depth: a `let` or `for` before the braces and its
     // `=` or `in` after them -- `let ((a, b), Point { x, .. }) = q`.
     if t[..open].iter().any(|x| x.is_kw("let") || x.is_kw("for"))
-        && t[close + 1..].iter().any(|x| x.kind == Tk::Eq || x.is_kw("in"))
+        && t[(close + 1)..].iter().any(|x| x.kind == Tk::Eq || x.is_kw("in"))
     {
         return None;
     }
@@ -2206,7 +2254,7 @@ fn literal_brace(t: &[Token], open: usize, close: usize) -> bool {
         }
     }
     let mut d = 0i32;
-    for x in &t[close + 1..] {
+    for x in &t[(close + 1)..] {
         match x.kind {
             Tk::Open(_) => d += 1,
             Tk::Close(_) => {
@@ -2224,7 +2272,7 @@ fn literal_brace(t: &[Token], open: usize, close: usize) -> bool {
     }
     // The body is fields: `name: value`, `name`, `..base`. An empty pair,
     // `Empty {}` -- a struct declared with `{}` -- has nothing to respell.
-    let inner = &t[open + 1..close];
+    let inner = &t[(open + 1)..close];
     if inner.is_empty() {
         return false;
     }
@@ -2281,7 +2329,35 @@ fn check_continuations(lines: &[Line]) -> Result<(), LayoutError> {
                 Tk::Close(_) => d -= 1,
                 _ => {}
             }
-            if i == 0 || d != 0 || t.line_start.is_none() || t.kind != Tk::Ident {
+            if i == 0 || d != 0 || t.line_start.is_none() {
+                continue;
+            }
+            // A bare `return` or `break` returns nothing (the user's ruling,
+            // 2026-12-01): a deeper line after it is not its value. Which
+            // one was meant -- the value on the `return` line, or a line at
+            // the `return`'s level -- is the writer's, so every tool refuses
+            // it, `hrs fmt` included.
+            {
+                let mut sig = l.toks[..i].iter().rev().filter(|p| !p.is_comment());
+                let last = sig.next();
+                let kw = match last {
+                    Some(p) if p.is_kw("return") || p.is_kw("break") => Some(p),
+                    Some(p) if p.kind == Tk::Lifetime => sig.next().filter(|q| q.is_kw("break")),
+                    _ => None,
+                };
+                if let Some(kw) = kw {
+                    let what = kw.text.clone();
+                    return Err(LayoutError {
+                        msg: format!(
+                            "`{what}` alone {} nothing, so the indented line after it has no meaning: write `{what} value` on one line to {} a value, or put the line at the `{what}`'s level",
+                            if what == "return" { "returns" } else { "breaks with" },
+                            if what == "return" { "return" } else { "break with" }
+                        ),
+                        span: t.span,
+                    });
+                }
+            }
+            if t.kind != Tk::Ident {
                 continue;
             }
             if !STATEMENT_KEYWORDS.contains(&t.text.as_str()) {
@@ -2375,6 +2451,56 @@ fn check_bare_closure_chain(nodes: &[Node]) -> Result<(), LayoutError> {
     Ok(())
 }
 
+thread_local! {
+    static LEGACY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Read an `else:` under the line that holds its `if` -- layout only, its
+/// meaning plain -- for the one tool that fixes layout: `hrs fmt` (the
+/// user's separation, 2026-11-30: `hrs check`/`hrs build` refuse it, `hrs
+/// fmt` rewrites it). A literal unisolated in a collection is a syntax error
+/// for every tool: its meaning is not plain.
+pub fn with_legacy<T>(f: impl FnOnce() -> T) -> T {
+    let before = LEGACY.with(|l| l.replace(true));
+    let r = f();
+    LEGACY.with(|l| l.set(before));
+    r
+}
+
+fn legacy() -> bool {
+    LEGACY.with(|l| l.get())
+}
+
+/// The column an `else` answering the block headed by `toks` must take: the
+/// `if`'s own (the user's rule, 2026-11-29). A header that begins with
+/// `else` (`else if c:`) is answered under that `else`.
+fn if_col(toks: &[Token]) -> Option<usize> {
+    let first = toks.iter().find(|t| !t.is_comment())?;
+    let col_of = |t: &Token| -> Option<usize> {
+        let ls = toks.iter().rev().find(|x| x.line == t.line && x.line_start.is_some() && x.span.lo <= t.span.lo)?;
+        Some(ls.line_start? + (t.span.lo - ls.span.lo) as usize)
+    };
+    // The `if` that opens the block: at depth zero, or at the depth of a
+    // group left open at the header's end.
+    let mut d = 0i32;
+    let mut ifs: Vec<(i32, &Token)> = Vec::new();
+    for t in toks {
+        match t.kind {
+            Tk::Open(_) => d += 1,
+            Tk::Close(_) => d -= 1,
+            Tk::Ident if t.text == "if" => ifs.push((d, t)),
+            _ => {}
+        }
+    }
+    let t = ifs.iter().rev().find(|&&(k, _)| k == 0 || k == d)?.1;
+    // `else if c:` on one line is its chain's: answered under the `else`.
+    // An `if` on a line of its own after `else` answers under itself.
+    if first.is_kw("else") && t.line == first.line {
+        return col_of(first);
+    }
+    col_of(t)
+}
+
 /// An `else` must follow a block whose *header* opens an if-chain. Mixing the
 /// inline and multi-line forms otherwise orphans it:
 ///
@@ -2401,6 +2527,7 @@ fn check_else(nodes: &[Node]) -> Result<(), LayoutError> {
         ifs.iter().any(|&k| k == 0 || k == d)
     };
     let mut prev_opens_if = false;
+    let mut prev_header: Option<&Vec<Token>> = None;
     for n in nodes {
         let toks = match n {
             Node::Line(l) => &l.toks,
@@ -2421,8 +2548,24 @@ fn check_else(nodes: &[Node]) -> Result<(), LayoutError> {
                 span: first.unwrap().span,
             });
         }
+        // `else:` under its `if` (the user's rule, 2026-11-29; the old
+        // placement, under the line that holds the `if`, refused from 0.11.0).
+        if is_else && !legacy() {
+            let e = first.unwrap();
+            if let (Some(want), Some(col)) = (prev_header.and_then(|t| if_col(t)), e.line_start) {
+                if col != want {
+                    return Err(LayoutError {
+                        msg: format!(
+                            "`else` goes under its `if`, at column {want} (here column {col}): `let x =` / `if c:` on its own line, or `let x = if c:` with `else:` under the `if`; `hrs fmt` moves it"
+                        ),
+                        span: e.span,
+                    });
+                }
+            }
+        }
         if toks.iter().any(|t| !t.is_comment()) {
             prev_opens_if = opens_if(toks);
+            prev_header = Some(toks);
         }
         if let Node::Block(b) = n {
             check_else(&b.body)?;
@@ -2439,6 +2582,7 @@ fn check_else(nodes: &[Node]) -> Result<(), LayoutError> {
                 };
                 if let Some(t) = last_toks.filter(|t| t.iter().any(|x| !x.is_comment())) {
                     prev_opens_if = opens_if(t);
+                    prev_header = Some(t);
                 }
             }
         }
@@ -2568,7 +2712,7 @@ fn check_bare_param(toks: &[Token]) -> Result<(), LayoutError> {
                 d += 1;
             }
             Tk::Close(_) => d -= 1,
-            Tk::Punct if d == 0 && t.text == "->" => break,
+            _ if d == 0 && (t.text == "->" || t.is_kw("where")) => break,
             Tk::Colon if d == 0 && q + 1 == sig.len() => break,
             Tk::Semi if d == 0 => break,
             _ => {}
@@ -2648,6 +2792,26 @@ fn check_semis(nodes: &[Node], kind: BlockKind) -> Result<(), LayoutError> {
     Ok(())
 }
 
+/// The columns an `else` may take to answer the block whose header is
+/// `toks`: where each of the header's physical lines begins (the old
+/// placement, read as a compromise), and the column of each `if` in it --
+/// `else:` under its `if`, the user's rule (2026-11-29): `let x = if c:` /
+/// `else:` under the `if`, `(if c:` / ` else:` one column past the `(`.
+fn header_cols(toks: &[Token]) -> Vec<usize> {
+    let mut cols: Vec<usize> = toks.iter().filter_map(|t| t.line_start).collect();
+    for (k, t) in toks.iter().enumerate() {
+        if !t.is_kw("if") {
+            continue;
+        }
+        // The token that starts this physical line gives the column.
+        if let Some(first) = toks[..=k].iter().rev().find(|x| x.line == t.line && x.line_start.is_some()) {
+            let col = first.line_start.unwrap_or(0) + (t.span.lo - first.span.lo) as usize;
+            cols.push(col);
+        }
+    }
+    cols
+}
+
 fn build_block(lines: &[Line], idx: &mut usize, min_indent: usize, outer: BlockKind, open: &mut Vec<usize>) -> Result<Vec<Node>, LayoutError> {
     let mut out = Vec::new();
     open.push(min_indent);
@@ -2707,7 +2871,7 @@ fn build_block(lines: &[Line], idx: &mut usize, min_indent: usize, outer: BlockK
                         let body = build_block(lines, idx, body_indent, kind, open)?;
                         let block = Block { header: clone_line(ln), arrow_opener: arrow, kind, body, tail: Vec::new() };
                         closed = Some(body_indent);
-                        closed_header_cols = ln.toks.iter().filter_map(|t| t.line_start).collect();
+                        closed_header_cols = header_cols(&ln.toks);
                         vec![Node::Block(block)]
                     }
                     None => expand_item(&ln.toks, 0, ln.toks.len(), outer, ln)?,
@@ -2766,7 +2930,6 @@ fn build_block(lines: &[Line], idx: &mut usize, min_indent: usize, outer: BlockK
                     check_closure_params(&sig)?;
                     check_inline_if_block_else(&sig)?;
                     check_arrow_spacing(&sig)?;
-                    check_indexed_group_argument(&sig)?;
                 }
                 // A `fn` with its body on the same line is checked as one
                 // with the body beneath: `fn f (a: i32, b: i32) -> i32: a`
@@ -2818,7 +2981,7 @@ fn build_block(lines: &[Line], idx: &mut usize, min_indent: usize, outer: BlockK
                 }
                 let body = build_block(lines, idx, body_indent, kind, open)?;
                 closed = Some(body_indent);
-                closed_header_cols = ln.toks.iter().filter_map(|t| t.line_start).collect();
+                closed_header_cols = header_cols(&ln.toks);
                 out.push(Node::Block(Block {
                     header: clone_line(ln),
                     arrow_opener: arrow,
@@ -2948,14 +3111,13 @@ fn repetition(ln: &Line, outer: BlockKind) -> Result<Option<Group>, LayoutError>
         k => k,
     };
     let body_own_line = toks[sig[1] + 1].line_start.is_some();
-    let body = fragment(&toks[sig[1] + 1..c], ln.indent, kind)?;
+    let body = fragment(&toks[(sig[1] + 1)..c], ln.indent, kind)?;
     Ok(Some(Group {
         open: vec![toks[sig[0]].clone(), toks[sig[1]].clone()],
         body,
         close: toks[c..].to_vec(),
         kind,
         body_own_line,
-        bare: false,
     }))
 }
 
@@ -3014,5 +3176,15 @@ fn clone_line(l: &Line) -> Line {
         blank_before: l.blank_before,
         indent: l.indent,
         tail_of_block: l.tail_of_block,
+    }
+}
+
+/// Does `t` end an operand, so that a `|` after it is bit-or?
+fn closes_operand(t: &Token) -> bool {
+    match t.kind {
+        Tk::Ident => !crate::rules::is_keyword(&t.text) || matches!(t.text.as_str(), "self" | "Self"),
+        Tk::Int | Tk::Float | Tk::Str | Tk::Char | Tk::TupleIdx | Tk::Close(_) => true,
+        Tk::Punct => t.text == "?" || t.text == "$",
+        _ => false,
     }
 }

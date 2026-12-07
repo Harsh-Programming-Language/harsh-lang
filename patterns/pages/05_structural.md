@@ -173,11 +173,11 @@ with those bounds as supertraits, and a blanket implementation for every type
 that meets them.
 
 ```rust harsh
-use std.fmt.( Debug, Display)
+use std.fmt.( Debug, Display )
 
 // The long list of bounds, named once.
-trait Loggable: Debug + Display + Clone + PartialEq
-impl<T: Debug + Display + Clone + PartialEq> Loggable for T
+trait Loggable: Debug + Display + Clone + PartialEq\ ()
+impl<T: Debug + Display + Clone + PartialEq> Loggable for T\ ()
 
 // Each function asks for the one trait.
 fn log_twice<T: Loggable> (x: &T):

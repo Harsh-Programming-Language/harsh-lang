@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::hash::{Hash, Hasher};
 #[cfg(feature = "remap")]
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -191,15 +192,26 @@ impl Project {
         // any file's signatures means every file is checked again.
         crate::juxt::reset_constructors();
         let mut arities = std::collections::HashMap::new();
-        let mut sources = Vec::new();
-        for u in &units {
-            let src = fs::read_to_string(&u.source)
-                .map_err(|e| format!("{}: {}", u.source.display(), e))?;
-            if let Ok(toks) = crate::lex::lex(&src) {
-                arities.extend(crate::juxt::collect_arities(&toks));
+        // A binary reaches the library by its crate name (0.13): the name is
+        // in the table, so a change to it is a change to the fingerprint.
+        if self.has_lib() {
+            if let Some(name) = self.manifest_text().ok().as_deref().and_then(lib_crate_name) {
+                arities.insert(format!("%{name}"), 0);
             }
-            sources.push(src);
         }
+        let sources: Vec<String> = units.iter().map(|u| {
+            fs::read_to_string(&u.source).map_err(|e| format!("{}: {}", u.source.display(), e))
+        }).collect::<Result<_, _>>()?;
+        let tokens: Vec<_> = sources.iter().map(|s| crate::lex::lex(s).ok()).collect();
+        let owners = self.module_owners(&units, &tokens);
+        for (paths, source) in owners.iter().zip(&tokens) {
+            if let Some(toks) = source {
+                for module in paths {
+                    crate::juxt::merge_arities(&mut arities, crate::juxt::collect_arities_in(toks, module));
+                }
+            }
+        }
+        drop(tokens);
         check_hrs_std(&self.root, &units, &sources)?;
         // Harsh proc macros (ruling 17): this crate's own registrations are
         // checked against its manifest, and the crates it uses are built
@@ -240,7 +252,26 @@ impl Project {
         // is: a project that starts or stops listing it is transpiled afresh.
         let fold = lists_hrs_std(&self.root);
         set_fold_std(fold);
-        let stamp = format!("{}{}", hrs_stamp(), if fold { " fold" } else { "" });
+        // So is every file's knowledge of the others: a function's arity, a
+        // constructor. A change to any file's signatures changes the stamp,
+        // and every file is transpiled again -- an incremental build must
+        // write the Rust a clean one would (0.12.1: a file partially applying
+        // another's function kept its old closure when only the other file
+        // changed, found by ChatGPT's review of 0.12.0).
+        // Swapping an inline module with an out-of-line module can change
+        // the crate a file sees while preserving every function signature.
+        let mut ownership = std::collections::hash_map::DefaultHasher::new();
+        for (unit, modules) in units.iter().zip(&owners) {
+            unit.source.strip_prefix(&self.root).unwrap().hash(&mut ownership);
+            modules.hash(&mut ownership);
+        }
+        let stamp = format!(
+            "{}{} {:016x} {:016x}",
+            hrs_stamp(),
+            if fold { " fold" } else { "" },
+            crate::juxt::project_fingerprint(&arities),
+            ownership.finish()
+        );
         let new_hrs = fs::read_to_string(&stamp_path).ok().as_deref() != Some(stamp.as_str());
         // A `use` naming a Harsh macro crate -- a re-export,
         // `pub use hello_macro_derive.HelloMacro` -- has no Rust meaning: it
@@ -249,7 +280,8 @@ impl Project {
         let macro_libs = self.macro_crate_libs()?;
         let mut rebuilt = Vec::new();
         let mut maps = Vec::new();
-        for (u, src) in units.iter().zip(sources) {
+        let mut laid_out = Vec::new();
+        for ((u, src), modules) in units.iter().zip(sources).zip(&owners) {
             let src = blank_macro_uses(&src, &macro_libs);
             maps.push(u.map.clone());
             // (A named function, not a closure over lines: the converter's
@@ -259,14 +291,67 @@ impl Project {
             if !force && !older_than_runner && !new_hrs && !is_stale(&u.source, &u.rust) && u.map.is_file() {
                 continue;
             }
-            let rust = transpile_one_procs(&src, &u.source, &u.rust, &u.map, &arities, procs)?;
+            crate::juxt::set_file_modules(modules);
+            let rust = transpile_one_procs(&src, &u.source, &u.rust, &u.map, &arities, procs);
+            crate::juxt::set_file_module("");
+            let rust = rust?;
+            laid_out.push((rust.clone(), u.map.clone()));
             rebuilt.push(rust);
         }
+        // rustfmt lays the Rust out; `hrs` gave it the tokens (the user's
+        // ruling, 2026-12-01). All the changed files at once, in parallel.
+        crate::rustfmt::format_generated(&laid_out, &crate::rustfmt::edition_of(&self.root.join("Cargo.toml")));
         if new_hrs {
             let _ = fs::create_dir_all(self.work_dir());
             let _ = fs::write(&stamp_path, &stamp);
         }
         Ok((rebuilt, maps))
+    }
+
+    /// Start at Cargo's conventional target roots and follow their actual
+    /// out-of-line declarations. A physical source can belong to several crates.
+    fn module_owners(&self, units: &[Unit], tokens: &[Option<Vec<crate::lex::Token>>]) -> Vec<Vec<String>> {
+        let src = self.root.join(SRC_DIR);
+        let has_lib = self.has_lib();
+        let indices: BTreeMap<&Path, usize> = units.iter().enumerate().map(|(i, u)| (u.source.as_path(), i)).collect();
+        let mut owners = vec![Vec::new(); units.len()];
+        let mut pending = Vec::new();
+        let declarations: Vec<_> = tokens.iter().map(|t| t.as_deref().map(crate::juxt::file_modules).unwrap_or_default()).collect();
+        for (i, unit) in units.iter().enumerate() {
+            let rel = unit.source.strip_prefix(&src).unwrap();
+            let is_bin = rel.strip_prefix("bin").is_ok_and(|p| {
+                p.components().count() == 1 || (p.components().count() == 2 && p.ends_with("main.hrs"))
+            });
+            if rel == Path::new("lib.hrs") || rel == Path::new("main.hrs") || is_bin {
+                pending.push((i, crate::juxt::module_of_in(rel, has_lib), unit.source.parent().unwrap().to_owned()));
+            }
+        }
+        while let Some((i, module, dir)) = pending.pop() {
+            if owners[i].contains(&module) { continue; }
+            owners[i].push(module.clone());
+            for path in &declarations[i] {
+                let stem: PathBuf = dir.join(path.iter().collect::<PathBuf>());
+                let name = path.join("::");
+                let child = if module.is_empty() { name } else { format!("{module}::{name}") };
+                for file in [stem.with_extension("hrs"), stem.join("mod.hrs")] {
+                    if let Some(&index) = indices.get(file.as_path()) {
+                        pending.push((index, child.clone(), stem.clone()));
+                    }
+                }
+            }
+        }
+        for (unit, contexts) in units.iter().zip(&mut owners) {
+            if contexts.is_empty() {
+                contexts.push(crate::juxt::module_of_in(unit.source.strip_prefix(&src).unwrap(), has_lib));
+            }
+            contexts.sort();
+        }
+        owners
+    }
+
+    /// Whether the project has a library target, `src/lib.hrs`.
+    fn has_lib(&self) -> bool {
+        self.root.join(SRC_DIR).join("lib.hrs").is_file()
     }
 
     fn manifest_text(&self) -> Result<String, String> {
@@ -382,7 +467,7 @@ impl Project {
             let Ok(meta) = dep.meta() else { continue };
             for rel in &meta.proc_macros {
                 let mroot = dep.root.join(rel);
-                let Ok(text) = (Project { root: mroot.clone() }).manifest_text() else { continue };
+                let Ok(text) = Project { root: mroot.clone() }.manifest_text() else { continue };
                 let Some(pkg) = crate::procmac::package_name(&text) else { continue };
                 let lib = pkg.replace('-', "_");
                 let mut names = Vec::new();
@@ -541,20 +626,54 @@ impl Project {
             for (name, value) in &m.deps {
                 // `hrs_std` is folded into the crate below; it is no
                 // dependency of the Rust.
+                // Its requirement is checked against the version this `hrs`
+                // ships first, since cargo never sees it (1.0.0-rc.3,
+                // ChatGPT's review of rc.2: `hrs_std = "=99.0.0"` built).
                 if name == "hrs_std" {
+                    let item: crate::manifest::Value = value.parse().map_err(|e| format!("{}: `{name}`: {e}", HRS_MANIFEST))?;
+                    let asked = item.as_str().map(String::from).or_else(|| {
+                        let t = item.as_inline_table()?;
+                        if t.get("path").is_some() {
+                            return None;
+                        }
+                        t.get("version")?.as_str().map(String::from)
+                    });
+                    if let Some(asked) = asked {
+                        // Cargo's own warning, since cargo never sees this one.
+                        if crate::manifest::requirement_has_metadata(&asked) {
+                            eprintln!(
+                                "hrs: warning: {HRS_MANIFEST}: version requirement `{asked}` for `hrs_std` includes semver metadata which will be ignored, removing the metadata is recommended to avoid confusion"
+                            );
+                        }
+                        let shipped = shipped_version("hrs_std");
+                        let fits = crate::manifest::requirement_allows(&asked, shipped).map_err(|e| format!("{}: `hrs_std`: {e}", HRS_MANIFEST))?;
+                        if !fits {
+                            return Err(format!(
+                                "{}: `hrs_std = \"{asked}\"` -- this hrs ships hrs_std {shipped}, folded into the crate; ask for \"{}\"",
+                                HRS_MANIFEST,
+                                shipped.rsplitn(2, '.').nth(1).unwrap_or(shipped)
+                            ));
+                        }
+                    }
                     continue;
                 }
-                let mut value = value.clone();
-                if let Some(i) = value.find("path = \"") {
-                    let at = i + 8;
-                    let Some(len) = value[at..].find('"') else {
-                        return Err(format!("{}: `{name}`: an unclosed path", HRS_MANIFEST));
+                // The value as TOML: a version, `"0.1"`, or a table,
+                // `{ path = "../lib" }` in any spacing (0.14).
+                let mut value: crate::manifest::Value = value
+                    .parse()
+                    .map_err(|e| format!("{}: `{name}`: {e}", HRS_MANIFEST))?;
+                let rel = value.as_inline_table().and_then(|t| t.get("path")).and_then(|v| v.as_str()).map(String::from);
+                if let Some(rel) = rel {
+                    let set_path = |value: &mut crate::manifest::Value, p: String| {
+                        if let Some(t) = value.as_inline_table_mut() {
+                            t.insert("path", crate::manifest::Value::from(p));
+                            t.fmt();
+                        }
                     };
-                    let rel = value[at..at + len].to_string();
                     // Harsh's own Rust crates -- `hrs_proc_macro` from a
                     // checkout -- passed through, the path made absolute.
                     if DISTRIBUTION.contains(&name.as_str()) {
-                        value.replace_range(at..at + len, &manifest_path_str(&self.root.join(&rel)));
+                        set_path(&mut value, manifest_path_str(&self.root.join(&rel)));
                         extra.push(format!("{name} = {value}"));
                         continue;
                     }
@@ -573,14 +692,24 @@ impl Project {
                     // (as cargo's own workspaces are published).
                     // In the workspace, the path as written finds it there.
                     if in_ws_export(&dir).is_none() {
-                        value.replace_range(at..at + len, &manifest_path_str(&dep.export_dir()));
+                        set_path(&mut value, manifest_path_str(&dep.export_dir()));
                     }
-                    if !value.contains("version") {
+                    let has_version = value.as_inline_table().map_or(false, |t| t.contains_key("version"));
+                    if !has_version {
                         if let Some(v) = dep.manifest_text().ok().as_deref().and_then(package_version) {
-                            value = value.replacen('{', &format!("{{ version = \"{v}\","), 1);
+                            if let Some(t) = value.as_inline_table_mut() {
+                                let mut with = toml_edit::InlineTable::new();
+                                with.insert("version", crate::manifest::Value::from(v));
+                                for (k, x) in t.iter() {
+                                    with.insert(k, x.clone());
+                                }
+                                with.fmt();
+                                *t = with;
+                            }
                         }
                     }
                 }
+                let value = value.decorated("", "");
                 extra.push(format!("{name} = {value}"));
             }
         }
@@ -694,7 +823,7 @@ impl Project {
                 let d = decl_of(decl);
                 if let Some(at) = t.rfind(&d) {
                     let mut t2 = t[..at].to_string();
-                    t2.push_str(&t[at + d.len()..]);
+                    t2.push_str(&t[(at + d.len())..]);
                     fs::write(f, t2).map_err(|e| format!("{}: {e}", f.display()))?;
                 }
             }
@@ -972,7 +1101,7 @@ impl PanicPlaces {
                     from = at + needle.len();
                     continue;
                 }
-                let rest = &out[at + needle.len()..];
+                let rest = &out[(at + needle.len())..];
                 let l: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
                 let after_l = &rest[l.len()..];
                 let c: String = after_l.strip_prefix(':').map_or(String::new(), |s| s.chars().take_while(|c| c.is_ascii_digit()).collect());
@@ -1003,12 +1132,7 @@ impl PanicPlaces {
 /// A file that defines its own `m` or `v` has shadowed the prelude's, and
 /// needs nothing.
 pub fn check_hrs_std(root: &Path, units: &[Unit], sources: &[String]) -> Result<(), String> {
-    let manifest = fs::read_to_string(root.join(HRS_MANIFEST)).unwrap_or_default();
-    let declared = manifest.lines().any(|l| {
-        let l = l.trim_start();
-        l.starts_with("hrs_std") && l[7..].trim_start().starts_with(['=', '.'])
-    });
-    if declared {
+    if lists_hrs_std(root) {
         return Ok(());
     }
     for (u, src) in units.iter().zip(sources) {
@@ -1070,24 +1194,17 @@ fn collect(dir: &Path, src_root: &Path, gen_root: &Path, map_root: &Path, out: &
     Ok(())
 }
 
-/// The paths of a manifest's path dependencies: each `name = { path = "…" }`
-/// entry under `[dependencies]`, read line by line.
+/// The paths of a manifest's path dependencies, in every dependency table
+/// and every form TOML allows (0.14: read as TOML; 0.13 read
+/// `[dependencies]` line by line and missed `[dependencies.mylib]`).
 fn path_dependencies(manifest: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut in_deps = false;
-    for line in manifest.lines() {
-        let t = line.trim();
-        if t.starts_with('[') {
-            in_deps = t == "[dependencies]";
-            continue;
-        }
-        if in_deps {
-            if let Some(i) = t.find("path") {
-                let rest = t[i + 4..].trim_start();
-                if let Some(r) = rest.strip_prefix('=') {
-                    if let Some(p) = r.trim_start().strip_prefix('"').and_then(|r| r.split('"').next()) {
-                        out.push(p.to_string());
-                    }
+    let Ok(doc) = crate::manifest::parse(manifest) else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for (_, table) in crate::manifest::dependency_tables(&doc) {
+        for (_, item) in table.iter() {
+            if let Some(p) = crate::manifest::dependency_path(item) {
+                if !out.iter().any(|o| o == p) {
+                    out.push(p.to_string());
                 }
             }
         }
@@ -1164,38 +1281,31 @@ pub struct HrsManifest {
 pub fn read_hrs_manifest(root: &Path) -> Result<Option<HrsManifest>, String> {
     let path = root.join(HRS_MANIFEST);
     let Ok(text) = fs::read_to_string(&path) else { return Ok(None) };
-    let mut table = String::new();
+    let doc = crate::manifest::parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut cargo = root.join("Cargo.toml");
     let mut deps = Vec::new();
-    for (n, raw) in text.lines().enumerate() {
-        // A comment runs from a `#` outside a quoted string to the line's end.
-        let mut quoted = false;
-        let cut = raw
-            .char_indices()
-            .find(|&(_, c)| {
-                if c == '"' {
-                    quoted = !quoted;
+    for (name, item) in doc.iter() {
+        match name {
+            "package" => {
+                if let Some(c) = item.get("cargo").and_then(|v| v.as_str()) {
+                    cargo = root.join(c);
                 }
-                c == '#' && !quoted
-            })
-            .map_or(raw.len(), |(i, _)| i);
-        let line = raw[..cut].trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with('[') {
-            table = line.trim_matches(|c| c == '[' || c == ']').trim().to_string();
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
-            return Err(format!("{}:{}: expected `name = value`", path.display(), n + 1));
-        };
-        let (key, value) = (key.trim().to_string(), value.trim().to_string());
-        match table.as_str() {
-            "package" if key == "cargo" => cargo = root.join(value.trim_matches('"')),
-            "package" => {}
-            "dependencies" => deps.push((key, value)),
-            other => return Err(format!("{}:{}: `[{other}]` is not a table of Hrs.toml; it has `[package]` and `[dependencies]`", path.display(), n + 1)),
+            }
+            "dependencies" => {
+                let Some(t) = item.as_table_like() else {
+                    return Err(format!("{}: `dependencies` is a table", path.display()));
+                };
+                for (k, v) in t.iter() {
+                    deps.push((k.to_string(), crate::manifest::value_text(v)));
+                }
+            }
+            other => {
+                return Err(format!(
+                    "{}:{}: `[{other}]` is not a table of Hrs.toml; it has `[package]` and `[dependencies]`",
+                    path.display(),
+                    crate::manifest::header_line(&text, other)
+                ))
+            }
         }
     }
     Ok(Some(HrsManifest { cargo, deps }))
@@ -1205,48 +1315,43 @@ pub fn read_hrs_manifest(root: &Path) -> Result<Option<HrsManifest>, String> {
 /// they belong in `Hrs.toml`.
 #[cfg(feature = "remap")]
 pub fn harsh_crates_in_cargo(text: &str) -> Vec<String> {
-    let mut table = String::new();
-    let mut out = Vec::new();
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            table = line.to_string();
-            continue;
-        }
-        if !table.contains("dependencies") {
-            continue;
-        }
-        let key = line.split(['=', '.']).next().unwrap_or("").trim();
-        if HRS_TOML_CRATES.contains(&key) && !out.iter().any(|k: &String| k == key) {
-            out.push(key.to_string());
-        }
-    }
-    out
+    let Ok(doc) = crate::manifest::parse(text) else { return Vec::new() };
+    crate::manifest::dependency_names(&doc).into_iter().filter(|n| HRS_TOML_CRATES.contains(&n.as_str())).collect()
 }
 
 /// `hrs migrate`: Harsh's crates moved from `Cargo.toml`'s dependency tables
 /// into `Hrs.toml`'s `[dependencies]` -- the two texts after, and what moved.
 #[cfg(feature = "remap")]
 pub fn migrate(cargo: &str, hrs: Option<&str>) -> (String, String, Vec<String>) {
-    let mut table = String::new();
-    let mut kept = Vec::new();
-    let mut moved: Vec<String> = Vec::new();
     let mut names = Vec::new();
-    for raw in cargo.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            table = line.to_string();
-        } else if table.contains("dependencies") {
-            let key = line.split(['=', '.']).next().unwrap_or("").trim();
-            if HRS_TOML_CRATES.contains(&key) {
-                moved.push(line.to_string());
-                names.push(key.to_string());
-                continue;
+    let mut moved: Vec<(String, String)> = Vec::new();
+    // Harsh's crates leave every dependency table, in whatever form they
+    // were written; the rest of the file keeps its comments and layout.
+    let mut text = match crate::manifest::parse(cargo) {
+        Ok(mut doc) => {
+            crate::manifest::each_dependency_table_mut(&mut doc, &mut |_, table| {
+                for name in HRS_TOML_CRATES {
+                    if let Some(item) = table.remove(name) {
+                        moved.push((name.to_string(), crate::manifest::value_text(&item)));
+                        names.push(name.to_string());
+                    }
+                }
+            });
+            // A dependency table left empty by the move goes too.
+            for kind in crate::manifest::DEPENDENCY_KINDS {
+                if doc.get(kind).and_then(|t| t.as_table_like()).map_or(false, |t| t.is_empty()) && !moved.is_empty() {
+                    doc.remove(kind);
+                }
             }
+            doc.to_string()
         }
-        // The generated tree's old places: `target/hrs/` (to 0.6.x) and
-        // `target/src/` (0.7.0 to 0.8.x). Since 0.9.0 the Rust project is
-        // `export/`, whose `src/` the target's path names as cargo would.
+        Err(_) => cargo.to_string(),
+    };
+    // The generated tree's old places: `target/hrs/` (to 0.6.x) and
+    // `target/src/` (0.7.0 to 0.8.x). Since 0.9.0 the Rust project is
+    // `export/`, whose `src/` the target's path names as cargo would.
+    let mut kept = Vec::new();
+    for raw in text.lines() {
         if !raw.trim_start().starts_with('#') && (raw.contains("target/hrs/") || raw.contains("target/src/")) {
             names.push(EXPORT_DIR.to_string());
             kept.push(raw.replace("target/hrs/", "src/").replace("target/src/", "src/"));
@@ -1254,17 +1359,19 @@ pub fn migrate(cargo: &str, hrs: Option<&str>) -> (String, String, Vec<String>) 
         }
         kept.push(raw.to_string());
     }
-    names.dedup();
+    text = kept.join("\n") + "\n";
+    // Each name once, in the order met (`dedup` removed only neighbours).
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|n| seen.insert(n.clone()));
     let mut hrs = hrs
         .map(|t| t.to_string())
         .unwrap_or_else(|| "# Hrs.toml -- Harsh's dependencies; Cargo.toml beside it keeps Rust's\n[package]\ncargo = \"Cargo.toml\"\n\n[dependencies]\n".to_string());
-    for line in &moved {
-        let name = line.split(['=', '.']).next().unwrap_or("").trim().to_string();
-        if let Ok((t, _)) = add_dependency_line(&hrs, &name, line) {
+    for (name, value) in &moved {
+        if let Ok((t, _)) = add_dependency_line(&hrs, name, &format!("{name} = {value}")) {
             hrs = t;
         }
     }
-    (kept.join("\n") + "\n", hrs, names)
+    (text, hrs, names)
 }
 
 /// A workspace's root, without a `[package]` of its own: its members'
@@ -1283,72 +1390,24 @@ pub fn workspace_members(root: &Path) -> Option<Vec<PathBuf>> {
 /// whether the root is a package too.
 pub fn workspace_listing(root: &Path) -> Option<(Vec<PathBuf>, bool)> {
     let text = fs::read_to_string(root.join("Cargo.toml")).ok()?;
-    let mut section = String::new();
-    let mut is_workspace = false;
-    let mut has_package = false;
-    let mut key = String::new();
-    let mut lists: std::collections::HashMap<String, Vec<String>> = Default::default();
-    let mut open = false;
-    for raw in text.lines() {
-        // A `#` starts a comment only outside a string.
-        let mut in_str = false;
-        let cut = raw.char_indices().find(|&(_, c)| {
-            if c == '"' {
-                in_str = !in_str;
-            }
-            c == '#' && !in_str
-        });
-        let line = cut.map_or(raw, |(i, _)| &raw[..i]).trim();
-        if line.is_empty() {
-            continue;
-        }
-        if !open && line.starts_with('[') {
-            section = line.replace(' ', "");
-            is_workspace |= section == "[workspace]";
-            has_package |= section == "[package]";
-            continue;
-        }
-        let mut rest = line;
-        if !open {
-            if section != "[workspace]" {
-                continue;
-            }
-            let Some((k, v)) = line.split_once('=') else { continue };
-            key = k.trim().to_string();
-            if key != "members" && key != "exclude" {
-                continue;
-            }
-            rest = v.trim();
-            let Some(r) = rest.strip_prefix('[') else { continue };
-            rest = r;
-            open = true;
-        }
-        let (items, closed) = match rest.split_once(']') {
-            Some((a, _)) => (a, true),
-            None => (rest, false),
-        };
-        for item in items.split(',') {
-            let item = item.trim().trim_matches('"').trim_matches('\'');
-            if !item.is_empty() {
-                lists.entry(key.clone()).or_default().push(item.to_string());
-            }
-        }
-        if closed {
-            open = false;
-        }
-    }
-    if !is_workspace {
-        return None;
-    }
+    let doc = crate::manifest::parse(&text).ok()?;
+    let ws = doc.get("workspace")?.as_table_like()?;
+    let has_package = doc.get("package").is_some();
+    let list = |key: &str| -> Vec<String> {
+        ws.get(key)
+            .and_then(|v| v.as_array())
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+            .unwrap_or_default()
+    };
     // `./crates/old/` and `crates/old` name one folder.
     let clean = |p: &str| p.trim_start_matches("./").trim_end_matches('/').to_string();
-    let exclude: Vec<PathBuf> = lists.get("exclude").into_iter().flatten().map(|e| root.join(clean(e))).collect();
+    let exclude: Vec<PathBuf> = list("exclude").iter().map(|e| root.join(clean(e))).collect();
     let mut out = Vec::new();
-    for m in lists.get("members").into_iter().flatten() {
+    for m in list("members") {
         if m.trim().is_empty() {
             continue;
         }
-        let m = clean(m);
+        let m = clean(&m);
         let found: Vec<PathBuf> = if let Some(base) = m.strip_suffix("/*") {
             let mut v: Vec<PathBuf> = fs::read_dir(root.join(base))
                 .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.join("Cargo.toml").is_file()).collect())
@@ -1502,97 +1561,78 @@ pub fn is_harsh_member(dir: &Path) -> bool {
 /// and `[workspace.dependencies]`, a path there made absolute from the
 /// workspace's root. Without a workspace above, the text is unchanged.
 pub fn resolve_workspace(cargo_text: &str, cargo_dir: &Path) -> String {
-    if !cargo_text.contains("workspace = true") {
+    use crate::manifest::{Item, Value};
+    let Ok(mut doc) = crate::manifest::parse(cargo_text) else { return cargo_text.to_string() };
+    if !cargo_text.contains("workspace") {
         return cargo_text.to_string();
     }
-    let mut ws: Option<(PathBuf, String)> = None;
+    let mut ws: Option<(PathBuf, crate::manifest::DocumentMut)> = None;
     let mut d = cargo_dir.parent();
     while let Some(dir) = d {
-        if let Ok(t) = fs::read_to_string(dir.join("Cargo.toml")) {
-            if t.lines().any(|l| l.trim() == "[workspace]") {
-                ws = Some((dir.to_path_buf(), t));
+        if let Some(w) = fs::read_to_string(dir.join("Cargo.toml")).ok().and_then(|t| crate::manifest::parse(&t).ok()) {
+            if w.get("workspace").is_some() {
+                ws = Some((dir.to_path_buf(), w));
                 break;
             }
         }
         d = dir.parent();
     }
-    let Some((ws_dir, ws_text)) = ws else { return cargo_text.to_string() };
-    // The workspace's tables, `name = value` as written.
-    let mut package = std::collections::HashMap::new();
-    let mut deps = std::collections::HashMap::new();
-    let mut table = String::new();
-    for raw in ws_text.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            table = line.to_string();
-            continue;
-        }
-        let Some((k, v)) = line.split_once('=') else { continue };
-        let (k, mut v) = (k.trim().to_string(), v.trim().to_string());
-        if let Some(i) = v.find("path = \"") {
-            let at = i + 8;
-            if let Some(len) = v[at..].find('"') {
-                let rel = v[at..at + len].to_string();
-                if !Path::new(&rel).is_absolute() {
-                    v.replace_range(at..at + len, &manifest_path_str(&ws_dir.join(&rel)));
-                }
+    let Some((ws_dir, ws_doc)) = ws else { return cargo_text.to_string() };
+    let ws_table = |name: &str| ws_doc.get("workspace").and_then(|w| w.get(name)).and_then(Item::as_table_like);
+    let inherits = |item: &Item| item.as_table_like().and_then(|t| t.get("workspace")).and_then(Item::as_bool) == Some(true);
+    // `[package]`'s `key.workspace = true`.
+    if let (Some(pkg), Some(wpkg)) = (doc.get_mut("package").and_then(Item::as_table_like_mut), ws_table("package")) {
+        let keys: Vec<String> = pkg.iter().filter(|(_, v)| inherits(v)).map(|(k, _)| k.to_string()).collect();
+        for k in keys {
+            if let Some(v) = wpkg.get(&k).and_then(Item::as_value) {
+                pkg.insert(&k, Item::Value(v.clone().decorated(" ", "")));
             }
-        }
-        match table.as_str() {
-            "[workspace.package]" => {
-                package.insert(k, v);
-            }
-            "[workspace.dependencies]" => {
-                deps.insert(k, v);
-            }
-            _ => {}
         }
     }
-    let mut out = Vec::new();
-    table.clear();
-    for raw in cargo_text.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            table = line.to_string();
-            out.push(raw.to_string());
-            continue;
-        }
-        let in_deps = table.contains("dependencies");
-        // `key.workspace = true`
-        if let Some(key) = line.strip_suffix(".workspace = true") {
-            let key = key.trim();
-            let found = if in_deps { deps.get(key) } else { package.get(key) };
-            if let Some(v) = found {
-                out.push(format!("{key} = {v}"));
-                continue;
-            }
-        }
-        // `key = { workspace = true, more.. }`
-        if let Some((key, value)) = line.split_once('=') {
-            let (key, value) = (key.trim(), value.trim());
-            if value.starts_with('{') && value.contains("workspace = true") {
-                let found = if in_deps { deps.get(key) } else { package.get(key) };
-                if let Some(v) = found {
-                    let more: Vec<&str> = value
-                        .trim_matches(|c| c == '{' || c == '}')
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|p| !p.is_empty() && *p != "workspace = true")
-                        .collect();
-                    let base = if v.starts_with('{') {
-                        v.trim_matches(|c| c == '{' || c == '}').trim().to_string()
-                    } else {
-                        format!("version = {v}")
-                    };
-                    let all: Vec<String> = std::iter::once(base).chain(more.iter().map(|m| m.to_string())).collect();
-                    out.push(format!("{key} = {{ {} }}", all.join(", ")));
-                    continue;
+    // A dependency's `workspace = true`: the workspace's entry, a path in it
+    // made absolute from the workspace's root, with the member's own keys
+    // (`features`, `optional`) beside it.
+    if let Some(wdeps) = ws_table("dependencies") {
+        crate::manifest::each_dependency_table_mut(&mut doc, &mut |_, table| {
+            let keys: Vec<String> = table.iter().filter(|(_, v)| inherits(v)).map(|(k, _)| k.to_string()).collect();
+            for k in keys {
+                let Some(base) = wdeps.get(&k) else { continue };
+                let mut merged = toml_edit::InlineTable::new();
+                match base {
+                    Item::Value(Value::String(_)) => {
+                        merged.insert("version", base.as_value().unwrap().clone());
+                    }
+                    other => {
+                        if let Some(t) = other.as_table_like() {
+                            for (bk, bv) in t.iter() {
+                                if let Some(v) = bv.as_value() {
+                                    merged.insert(bk, v.clone());
+                                }
+                            }
+                        }
+                    }
                 }
+                if let Some(p) = merged.get("path").and_then(Value::as_str) {
+                    if !Path::new(p).is_absolute() {
+                        let abs = manifest_path_str(&ws_dir.join(p));
+                        merged.insert("path", Value::from(abs));
+                    }
+                }
+                if let Some(own) = table.get(&k).and_then(Item::as_table_like) {
+                    for (ok, ov) in own.iter() {
+                        if ok != "workspace" {
+                            if let Some(v) = ov.as_value() {
+                                merged.insert(ok, v.clone());
+                            }
+                        }
+                    }
+                }
+                merged.fmt();
+                table.insert(&k, Item::Value(Value::InlineTable(merged).decorated(" ", "")));
             }
-        }
-        out.push(raw.to_string());
+        });
     }
-    out.join("\n") + "\n"
+    doc.to_string()
 }
 
 /// A path as a TOML string's contents: forward slashes, which Cargo reads
@@ -1605,20 +1645,7 @@ pub fn manifest_path_str(p: &Path) -> String {
 /// The names under `[dependencies]` (and the dev / build tables) of a
 /// manifest's text.
 fn cargo_dependency_names(text: &str) -> Vec<String> {
-    let mut table = String::new();
-    let mut names = Vec::new();
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.starts_with('[') {
-            table = line.to_string();
-        } else if table.contains("dependencies") && !line.is_empty() && !line.starts_with('#') {
-            let key = line.split(['=', '.']).next().unwrap_or("").trim();
-            if !key.is_empty() {
-                names.push(key.to_string());
-            }
-        }
-    }
-    names
+    crate::manifest::parse(text).map(|d| crate::manifest::dependency_names(&d)).unwrap_or_default()
 }
 
 #[cfg(feature = "remap")]
@@ -1806,6 +1833,7 @@ pub fn generated_manifest(
     mirror_root: &Path,
     harsh_dep: &mut dyn FnMut(&Path) -> Option<PathBuf>,
 ) -> Result<String, String> {
+    use crate::manifest::{Item, Value};
     // Inside the folder `export/` mirrors, a relative path means the same
     // there: kept as written, so `export/` stays movable and publishable.
     let mirrored = mirror_root.canonicalize().ok();
@@ -1813,91 +1841,134 @@ pub fn generated_manifest(
         (Some(m), Ok(c)) => c.starts_with(m),
         _ => false,
     };
-    let mut out = Vec::new();
-    let mut has_deps = false;
-    let mut has_workspace = false;
-    let mut table = String::new();
-    for raw in cargo_text.lines() {
-        let mut line = raw.to_string();
-        let t0 = line.trim();
-        if t0.starts_with('[') {
-            table = t0.trim_matches(|c| c == '[' || c == ']').trim().to_string();
-        }
-        let is_target = matches!(table.as_str(), "lib" | "bin" | "test" | "example" | "bench");
-        let is_deps = table.ends_with("dependencies");
-        for key in ["path", "build"] {
-            if is_target || (key == "build" && table == "package") {
+    let mut doc = crate::manifest::parse(cargo_text).map_err(|e| format!("Cargo.toml: {e}"))?;
+    // Every `path` (and a `build` outside `[package]`) in any table but a
+    // target's, at any depth: a dependency's path in a table of its own or
+    // inline, tight or spaced (0.14: 0.13 rewrote `path = "` written with
+    // spaces only, and asked `harsh_dep` only under a header ending in
+    // `dependencies`, so `[dependencies.mylib]` kept a relative path).
+    fn walk(
+        t: &mut dyn crate::manifest::TableLike,
+        in_deps: bool,
+        in_package: bool,
+        fix: &mut dyn FnMut(&str, bool) -> String,
+    ) {
+        let keys: Vec<String> = t.iter().map(|(k, _)| k.to_string()).collect();
+        for k in keys {
+            let Some(item) = t.get_mut(&k) else { continue };
+            let rewrite = (k == "path") || (k == "build" && !in_package);
+            if rewrite {
+                if let Some(v) = item.as_value_mut() {
+                    if let Some(old) = v.as_str().map(String::from) {
+                        let new = fix(&old, in_deps && k == "path");
+                        if new != old {
+                            let decor = v.decor().clone();
+                            *v = Value::from(new);
+                            *v.decor_mut() = decor;
+                        }
+                    }
+                }
                 continue;
             }
-            let mut search = 0;
-            while let Some(i) = line[search..].find(&format!("{key} = \"")) {
-                let at = search + i + key.len() + 4;
-                let Some(len) = line[at..].find('"') else { break };
-                let value = line[at..at + len].to_string();
-                let relative = !Path::new(&value).is_absolute();
-                let abs = if relative { root.join(&value) } else { PathBuf::from(&value) };
-                let dep = if is_deps && key == "path" { harsh_dep(&abs) } else { None };
-                let abs = match dep {
-                    Some(d) => manifest_path_str(&d),
-                    None if relative && inside(&abs) => value.clone(),
-                    None => manifest_path_str(&abs),
-                };
-                line.replace_range(at..at + len, &abs);
-                search = at + abs.len();
+            let deeper = in_deps || k.ends_with("dependencies");
+            match item {
+                Item::Table(sub) => walk(sub, deeper, false, fix),
+                Item::Value(Value::InlineTable(sub)) => walk(sub, deeper, false, fix),
+                _ => {}
             }
         }
-        let t = line.trim().to_string();
-        out.push(line);
-        if t == "[dependencies]" {
-            has_deps = true;
-            out.extend(extra.iter().cloned());
+    }
+    let mut fix = |value: &str, dep: bool| -> String {
+        let relative = !Path::new(value).is_absolute();
+        let abs = if relative { root.join(value) } else { PathBuf::from(value) };
+        let found = if dep { harsh_dep(&abs) } else { None };
+        match found {
+            Some(d) => manifest_path_str(&d),
+            None if relative && inside(&abs) => value.to_string(),
+            None => manifest_path_str(&abs),
         }
-        if t == "[workspace]" {
-            has_workspace = true;
+    };
+    let top: Vec<String> = doc.iter().map(|(k, _)| k.to_string()).collect();
+    for k in top {
+        if matches!(k.as_str(), "lib" | "bin" | "test" | "example" | "bench") {
+            continue;
+        }
+        let in_deps = k.ends_with("dependencies");
+        match doc.get_mut(&k) {
+            Some(Item::Table(t)) => walk(t, in_deps, k == "package", &mut fix),
+            Some(Item::Value(Value::InlineTable(t))) => walk(t, in_deps, k == "package", &mut fix),
+            _ => {}
         }
     }
-    if !has_deps && !extra.is_empty() {
-        out.push(String::new());
-        out.push("[dependencies]".into());
-        out.extend(extra.iter().cloned());
+    // The `extra` dependencies, each `name = value`.
+    if !extra.is_empty() {
+        if doc.get("dependencies").is_none() {
+            doc.insert("dependencies", Item::Table(crate::manifest::Table::new()));
+        }
+        let mut added: Vec<(String, Item)> = Vec::new();
+        for line in extra {
+            let frag = crate::manifest::parse(line).map_err(|e| format!("{line}: {e}"))?;
+            for (name, item) in frag.iter() {
+                added.push((name.to_string(), item.clone()));
+            }
+        }
+        // First in the table, as 0.13 wrote them, so a project's
+        // `export/Cargo.toml` reads as it did.
+        match doc.get_mut("dependencies") {
+            Some(Item::Table(t)) => {
+                let own: Vec<(toml_edit::Key, Item)> = t.iter().filter_map(|(k, _)| t.get_key_value(k).map(|(k, v)| (k.clone(), v.clone()))).collect();
+                t.clear();
+                for (k, v) in added {
+                    t.insert(&k, v);
+                }
+                for (k, v) in own {
+                    t.insert_formatted(&k, v);
+                }
+            }
+            Some(other) => {
+                let deps = other.as_table_like_mut().ok_or("Cargo.toml: `dependencies` is not a table")?;
+                for (k, v) in added {
+                    deps.insert(&k, v);
+                }
+            }
+            None => {}
+        }
     }
-    if standalone && !has_workspace {
-        out.push(String::new());
-        out.push("# Its own workspace root. Written by hrs from the project's Cargo.toml.".into());
-        out.push("[workspace]".into());
+    let mut out = doc.to_string();
+    if standalone && doc.get("workspace").is_none() {
+        out = out.trim_end().to_string();
+        out.push_str("\n\n# Its own workspace root. Written by hrs from the project's Cargo.toml.\n[workspace]\n");
     }
-    Ok(out.join("\n") + "\n")
+    Ok(out)
+}
+
+/// The library's crate name: `[lib] name`, else the package's name, `-`
+/// read as `_` -- how a binary of the package names it in a path.
+fn lib_crate_name(text: &str) -> Option<String> {
+    let doc = crate::manifest::parse(text).ok()?;
+    crate::manifest::string_at(&doc, "lib", "name")
+        .or_else(|| crate::manifest::string_at(&doc, "package", "name"))
+        .map(|n| n.replace('-', "_"))
 }
 
 /// A package's `version`, from its manifest's `[package]` table.
 #[cfg(feature = "remap")]
 fn package_version(manifest: &str) -> Option<String> {
-    let mut in_package = false;
-    for l in manifest.lines() {
-        let t = l.trim();
-        if t.starts_with('[') {
-            in_package = t == "[package]";
-            continue;
-        }
-        if in_package {
-            if let Some(v) = t.strip_prefix("version") {
-                let v = v.trim_start().strip_prefix('=')?.trim();
-                return Some(v.trim_matches('"').to_string());
-            }
-        }
-    }
-    None
+    package_version_of(manifest)
+}
+
+/// A package's `version`, read as TOML (public for the tests).
+pub fn package_version_of(manifest: &str) -> Option<String> {
+    crate::manifest::string_at(&crate::manifest::parse(manifest).ok()?, "package", "version")
 }
 
 /// Whether `Hrs.toml` lists `hrs_std`: then the transpiler writes its paths
 /// `crate::hrs_std::…` and `prepare` folds it into the crate.
 pub fn lists_hrs_std(root: &Path) -> bool {
-    std::fs::read_to_string(root.join(HRS_MANIFEST)).map_or(false, |m| {
-        m.lines().any(|l| {
-            let t = l.trim_start();
-            t.starts_with("hrs_std") && t[7..].trim_start().starts_with(['=', '.'])
-        })
-    })
+    std::fs::read_to_string(root.join(HRS_MANIFEST))
+        .ok()
+        .and_then(|t| crate::manifest::parse(&t).ok())
+        .map_or(false, |doc| doc.get("dependencies").and_then(|d| d.get("hrs_std")).is_some())
 }
 
 /// The macros `hrs_std` exports (`#[macro_export]`): at the crate's root
@@ -1932,14 +2003,11 @@ fn hrs_std_macros() -> Vec<String> {
 #[cfg(feature = "remap")]
 fn hrs_std_dependencies() -> Vec<String> {
     let std_manifest = crate::dist::FILES.iter().find(|(p, _)| *p == "hrs_std/Cargo.toml").map(|(_, t)| *t).unwrap_or("");
-    std_manifest
-        .lines()
-        .skip_while(|l| l.trim() != "[dependencies]")
-        .skip(1)
-        .take_while(|l| !l.trim_start().starts_with('['))
-        .filter(|l| !l.trim().is_empty())
-        .map(String::from)
-        .collect()
+    let Ok(doc) = crate::manifest::parse(std_manifest) else { return Vec::new() };
+    doc.get("dependencies")
+        .and_then(|d| d.as_table_like())
+        .map(|t| t.iter().map(|(k, v)| format!("{k} = {}", crate::manifest::value_text(v))).collect())
+        .unwrap_or_default()
 }
 
 thread_local! {
@@ -1986,7 +2054,7 @@ pub fn fold_std_paths(out: &mut String, map: &mut [crate::emit::MapEntry]) {
         }
     }
     for (at, removed, inserted) in edits.into_iter().rev() {
-        out.replace_range(at..at + removed, &inserted);
+        out.replace_range(at..(at + removed), &inserted);
         let delta = inserted.len() as i64 - removed as i64;
         for e in map.iter_mut() {
             if e.gen_lo as usize > at || (removed == 0 && e.gen_lo as usize == at) {
@@ -2014,26 +2082,20 @@ pub fn dist_version(name: &str) -> Option<String> {
 /// `name` is there already.
 #[cfg(feature = "remap")]
 pub fn add_dependency_line(manifest: &str, name: &str, line: &str) -> Result<(String, String), String> {
-    let lines: Vec<&str> = manifest.lines().collect();
-    let key = |l: &str| l.split(['=', '.']).next().unwrap_or("").trim().to_string();
-    let table = lines.iter().position(|l| l.trim() == "[dependencies]");
-    let text = match table {
-        Some(s) => {
-            let end = (s + 1..lines.len()).find(|&k| lines[k].trim_start().starts_with('[')).unwrap_or(lines.len());
-            if lines[s + 1..end].iter().any(|l| key(l) == name) {
-                return Ok((manifest.to_string(), format!("`{name}` is already in Hrs.toml")));
-            }
-            let mut at = end;
-            while at > s + 1 && lines[at - 1].trim().is_empty() {
-                at -= 1;
-            }
-            let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-            out.insert(at, line.to_string());
-            out.join("\n") + "\n"
-        }
-        None => format!("{}\n\n[dependencies]\n{line}\n", manifest.trim_end()),
-    };
-    Ok((text, format!("added `{line}` to Hrs.toml")))
+    use crate::manifest::Item;
+    let mut doc = crate::manifest::parse(manifest).map_err(|e| format!("{HRS_MANIFEST}: {e}"))?;
+    if doc.get("dependencies").and_then(|d| d.get(name)).is_some() {
+        return Ok((manifest.to_string(), format!("`{name}` is already in Hrs.toml")));
+    }
+    let frag = crate::manifest::parse(line).map_err(|e| format!("{line}: {e}"))?;
+    if doc.get("dependencies").is_none() {
+        doc.insert("dependencies", Item::Table(crate::manifest::Table::new()));
+    }
+    let deps = doc.get_mut("dependencies").and_then(Item::as_table_like_mut).ok_or(format!("{HRS_MANIFEST}: `dependencies` is not a table"))?;
+    for (k, v) in frag.iter() {
+        deps.insert(k, v.clone());
+    }
+    Ok((doc.to_string(), format!("added `{line}` to Hrs.toml")))
 }
 
 /// `hrs add name`: `manifest` with the Harsh crate `name` added to its
@@ -2047,27 +2109,7 @@ pub fn add_dependency(manifest: &str, name: &str) -> Result<(String, String), St
         return Err(format!("`{name}` is not a Harsh crate; a Rust crate is added with `cargo add {name}`"));
     }
     let version = dist_version(name).ok_or_else(|| format!("no version for `{name}` in this hrs"))?;
-    let line = format!("{name} = \"{version}\"");
-    let lines: Vec<&str> = manifest.lines().collect();
-    let key = |l: &str| l.split(['=', '.']).next().unwrap_or("").trim().to_string();
-    let table = lines.iter().position(|l| l.trim() == "[dependencies]");
-    let text = match table {
-        Some(s) => {
-            let end = (s + 1..lines.len()).find(|&k| lines[k].trim_start().starts_with('[')).unwrap_or(lines.len());
-            if lines[s + 1..end].iter().any(|l| key(l) == name) {
-                return Ok((manifest.to_string(), format!("`{name}` is already in Hrs.toml")));
-            }
-            let mut at = end;
-            while at > s + 1 && lines[at - 1].trim().is_empty() {
-                at -= 1;
-            }
-            let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-            out.insert(at, line.clone());
-            out.join("\n") + "\n"
-        }
-        None => format!("{}\n\n[dependencies]\n{line}\n", manifest.trim_end()),
-    };
-    Ok((text, format!("added `{line}` to Hrs.toml")))
+    add_dependency_line(manifest, name, &format!("{name} = \"{version}\""))
 }
 
 /// A project whose Rust names `hrs_std` -- `m~`, `v~`, the matrices -- but
@@ -2075,12 +2117,7 @@ pub fn add_dependency(manifest: &str, name: &str) -> Result<(String, String), St
 /// "use of undeclared crate `hrs_std`".
 #[cfg(feature = "remap")]
 pub fn missing_std(root: &Path) -> Option<String> {
-    let manifest = std::fs::read_to_string(root.join(HRS_MANIFEST)).unwrap_or_default();
-    let listed = manifest.lines().any(|l| {
-        let t = l.trim_start();
-        t.starts_with("hrs_std") && t[7..].trim_start().starts_with(['=', '.'])
-    });
-    if listed {
+    if lists_hrs_std(root) {
         return None;
     }
     let mut stack = vec![Project { root: root.to_path_buf() }.gen_dir()];
@@ -2130,15 +2167,13 @@ pub fn distribution(root: &Path, manifests: &[PathBuf]) -> Result<Vec<String>, S
     // `hrs_quote`, which needs `hrs_proc_macro`, which needs `harsh-lang`.
     let named = |c: &str| {
         manifests.iter().any(|m| {
-            fs::read_to_string(m).map_or(false, |t| {
-                // By version only: a `path` dependency -- someone working on
-                // a crate of the distribution -- is theirs, and a patch it
-                // did not use would draw cargo's warning.
-                t.lines().any(|l| {
-                    let l = l.trim_start();
-                    let names = l.strip_prefix(c).map_or(false, |r| r.trim_start().starts_with('=') || r.starts_with('.'));
-                    names && !l.contains("path")
-                })
+            // By version only: a `path` dependency -- someone working on
+            // a crate of the distribution -- is theirs, and a patch it did
+            // not use would draw cargo's warning. Read as TOML (0.14).
+            fs::read_to_string(m).ok().and_then(|t| crate::manifest::parse(&t).ok()).map_or(false, |doc| {
+                crate::manifest::dependency_tables(&doc)
+                    .iter()
+                    .any(|(_, t)| t.get(c).map_or(false, |d| crate::manifest::dependency_path(d).is_none()))
             })
         })
     };
@@ -2146,22 +2181,22 @@ pub fn distribution(root: &Path, manifests: &[PathBuf]) -> Result<Vec<String>, S
     // crates.io, whose answer -- "candidate versions found which didn't
     // match" -- misleads; say what this `hrs` ships instead (found
     // 2026-09-25: the Book's `proc_hello` still asked for 0.1).
+    // Read from the dependency tables, with Cargo's requirements (1.0.0-rc.3,
+    // ChatGPT's review of rc.2: a line scan refused `hrs_quote = "*"` and
+    // took a key in unrelated metadata for a dependency).
     for c in DISTRIBUTION {
-        let shipped = crate::dist::FILES
-            .iter()
-            .find(|(p, _)| *p == format!("{c}/Cargo.toml"))
-            .and_then(|(_, t)| t.lines().find_map(|l| l.strip_prefix("version = \"")?.split('"').next()))
-            .unwrap_or("");
+        let shipped = shipped_version(c);
         for m in manifests {
             let Ok(t) = fs::read_to_string(m) else { continue };
-            for l in t.lines() {
-                let l = l.trim_start();
-                let Some(r) = l.strip_prefix(c) else { continue };
-                if !r.trim_start().starts_with('=') || l.contains("path") {
+            let Ok(doc) = crate::manifest::parse(&t) else { continue };
+            for (_, table) in crate::manifest::dependency_tables(&doc) {
+                let Some(d) = table.get(c) else { continue };
+                if crate::manifest::dependency_path(d).is_some() {
                     continue;
                 }
-                let asked = r.split('"').nth(1).unwrap_or("");
-                if !asked.is_empty() && !caret_allows(asked, shipped) {
+                let Some(asked) = crate::manifest::dependency_version(d) else { continue };
+                let fits = crate::manifest::requirement_allows(asked, shipped).map_err(|e| format!("{}: `{c}`: {e}", m.display()))?;
+                if !fits {
                     return Err(format!(
                         "{}: `{c} = \"{asked}\"` -- this hrs ships {c} {shipped}, in Harsh's standard distribution; ask for \"{}\"",
                         m.display(),
@@ -2221,20 +2256,14 @@ pub fn write_distribution(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether cargo's default (caret) requirement `asked` admits `shipped`:
-/// `0.1` admits 0.1.x; `1.2` admits 1.x from 1.2.
-#[cfg(feature = "remap")]
-fn caret_allows(asked: &str, shipped: &str) -> bool {
-    let num = |s: &str| s.trim_start_matches(['^', '=', '~']).split('.').map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    let (a, s) = (num(asked), num(shipped));
-    let at = |v: &Vec<u64>, i: usize| v.get(i).copied().unwrap_or(0);
-    if at(&a, 0) != at(&s, 0) {
-        return false;
-    }
-    if at(&a, 0) == 0 {
-        return at(&a, 1) == at(&s, 1) && (a.len() < 3 || at(&s, 2) >= at(&a, 2));
-    }
-    (at(&s, 1), at(&s, 2)) >= (at(&a, 1), at(&a, 2))
+/// The version of a crate of the standard distribution this `hrs` ships,
+/// read from its embedded manifest.
+pub fn shipped_version(c: &str) -> &'static str {
+    crate::dist::FILES
+        .iter()
+        .find(|(p, _)| *p == format!("{c}/Cargo.toml"))
+        .and_then(|(_, t)| t.lines().find_map(|l| l.strip_prefix("version = \"")?.split('"').next()))
+        .unwrap_or("")
 }
 
 /// `prefix` (`hrs_std::` in the exported code, `crate::` in `hrs_std`'s own)
@@ -2247,13 +2276,35 @@ fn vendor_paths(text: &str, prefix: &str, module: &str) -> String {
     let mut out = String::with_capacity(text.len() + 64);
     let mut i = 0;
     let b = text.as_bytes();
+    // Strings, characters and comments are text, not paths: copied as written
+    // (1.0.0-rc.3, ChatGPT's review of rc.2: the Playground turned
+    // `"hrs_std::Matrix"` into `"crate::hrs_std::Matrix"`).
+    let text_spans: Vec<(usize, usize)> = crate::lex::lex_rust(text)
+        .map(|toks| {
+            toks.iter()
+                .filter(|t| t.is_comment() || matches!(t.kind, crate::lex::Tk::Str | crate::lex::Tk::Char))
+                .map(|t| (t.span.lo as usize, t.span.hi as usize))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut spans = text_spans.iter().peekable();
     while i < text.len() {
+        while spans.peek().map_or(false, |&&(_, hi)| hi <= i) {
+            spans.next();
+        }
+        if let Some(&&(lo, hi)) = spans.peek() {
+            if lo <= i && i < hi {
+                out.push_str(&text[i..hi]);
+                i = hi;
+                continue;
+            }
+        }
         let at_word_start = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
         let dollar = text[i..].starts_with("$crate::");
         let plain = !dollar && at_word_start && text[i..].starts_with(prefix);
         if dollar || plain {
             let skip = if dollar { "$crate::".len() } else { prefix.len() };
-            let rest = &text[i + skip..];
+            let rest = &text[(i + skip)..];
             let name_len = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
             let is_macro = rest[name_len..].starts_with('!') && name_len > 0;
             out.push_str(if dollar { "$crate::" } else { "crate::" });
@@ -2376,18 +2427,14 @@ fn speaks_of_harsh(comment: &str) -> bool {
 /// A manifest without its `[package.metadata.harsh]` table, for `export/`.
 #[cfg(feature = "remap")]
 fn without_harsh_table(manifest: &str) -> String {
-    let mut out = String::new();
-    let mut skipping = false;
-    for line in manifest.split_inclusive('\n') {
-        let t = line.trim();
-        if t.starts_with('[') {
-            skipping = t == "[package.metadata.harsh]";
-        }
-        if !skipping {
-            out.push_str(line);
+    let Ok(mut doc) = crate::manifest::parse(manifest) else { return manifest.to_string() };
+    if let Some(meta) = doc.get_mut("package").and_then(|p| p.get_mut("metadata")).and_then(|m| m.as_table_like_mut()) {
+        meta.remove("harsh");
+        if meta.is_empty() {
+            doc.get_mut("package").and_then(|p| p.as_table_like_mut()).map(|p| p.remove("metadata"));
         }
     }
-    out.trim_end().to_string() + "\n"
+    doc.to_string().trim_end().to_string() + "\n"
 }
 
 /// Which `hrs` this is: its version and its binary's modification time, so
@@ -2495,7 +2542,9 @@ pub fn convert_str_warned(rust: &str) -> Result<(String, Vec<String>), String> {
 /// would otherwise reflow the gap away from where it was found.
 pub fn format_if_sound(harsh: String) -> String {
     if transpile_str(&harsh).is_ok() {
-        crate::fmt::format(&harsh)
+        // Guarded, as `hrs fmt` is: a layout that would change the Rust is
+        // not applied (it was unguarded until 2026-11-29).
+        crate::fmt::format_checked(&harsh).0
     } else {
         harsh
     }
@@ -2520,6 +2569,9 @@ pub fn transpile_str(src: &str) -> Result<String, String> {
     crate::layout::check_top_level(&tree).map_err(|e| e.msg)?;
     let mut em = crate::emit::Emitter::new(&work);
     em.program(&tree);
+    // Parentheses Rust does not need go (2026-11-29); the macro bodies set
+    // aside are still markers, so theirs are not touched.
+    crate::ranges::drop_unneeded_parens(&mut em.out, &mut em.map);
     crate::dslzone::restore(&mut em.out, &work1, &dz, &hole, &mut em.map)?;
     crate::rawzone::restore_with_map(&mut em.out, src, &zs, &mut em.map);
     Ok(em.out)
@@ -2552,7 +2604,7 @@ fn reread_expansion(
     for (n, z) in dz.iter().enumerate() {
         let ph = format!("{{/*Z{n}*/}}");
         if let Some(at) = text.find(&ph) {
-            text.replace_range(at..at + ph.len(), &work1[z.open..=z.close]);
+            text.replace_range(at..(at + ph.len()), &work1[z.open..=z.close]);
         }
     }
     crate::rawzone::restore(&mut text, src, zs);
@@ -2630,8 +2682,8 @@ fn remap_reread(map: &Path, anchors: &[(u32, u32, u32)]) {
     // Each `[n,n,n,n,n]` in "entries", and the two numbers after the name in
     // each `[ctx,"name",lo,hi]` of "expansions".
     let (Some(e0), Some(x0)) = (raw.find("\"entries\":["), raw.find("],\"expansions\":[")) else { return };
-    let head = &raw[..e0 + 11];
-    let entries = &raw[e0 + 11..x0];
+    let head = &raw[..(e0 + 11)];
+    let entries = &raw[(e0 + 11)..x0];
     let tail = &raw[x0..];
     let mut out = String::from(head);
     for (k, item) in entries.split("],[").enumerate() {
@@ -2756,6 +2808,9 @@ fn transpile_tokens(
     // comment a comment everywhere else in the transpiler.
     crate::docex::to_rust_in(&mut em.out, &mut em.map, src)
         .map_err(|(span, msg)| render_error(from, src, span, &msg))?;
+    // Parentheses Rust does not need go (2026-11-29); the macro bodies set
+    // aside are still markers, so theirs are not touched.
+    crate::ranges::drop_unneeded_parens(&mut em.out, &mut em.map);
     // A Rust macro's brace bodies go back with their holes transpiled, then
     // the Rust zones, byte for byte.
     crate::dslzone::restore(&mut em.out, dsl.0, dsl.1, &hole, &mut em.map)

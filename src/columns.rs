@@ -76,12 +76,12 @@ fn hole_opened_above(prefix: &str) -> Option<(usize, bool)> {
     if last[..at].ends_with('@') {
         return None;
     }
-    let after = &last[at + 2..];
+    let after = &last[(at + 2)..];
     if after.contains(":@") || after.trim().is_empty() {
         return None;
     }
     let lead = after.len() - after.trim_start().len();
-    let code_col = last[..at + 2].chars().count() + lead;
+    let code_col = last[..(at + 2)].chars().count() + lead;
     Some((code_col, after.trim_end().ends_with(':')))
 }
 
@@ -235,7 +235,7 @@ fn awaiting_arguments(l: &Line, arities: &std::collections::HashMap<String, usiz
     }
     // The arguments so far: atoms at depth zero after the callee; a `$`
     // means "applied to nothing", complete.
-    let rest = &expr[k + 1..];
+    let rest = &expr[(k + 1)..];
     if rest.first().map_or(false, |&i| l.toks[i].kind == Tk::Punct && l.toks[i].text == "$") {
         return None;
     }
@@ -284,7 +284,7 @@ fn arrow_cols(l: &Line, from: usize) -> Vec<usize> {
 /// further: a chain continues under the *last* arrow of the line above, and
 /// Shift-Tab walks back through the earlier ones.
 fn line_arrow_cols(l: &Line, from: usize) -> Vec<usize> {
-    let end = l.toks[from + 1..]
+    let end = l.toks[(from + 1)..]
         .iter()
         .position(|t| t.line_start.is_some())
         .map_or(l.toks.len(), |p| from + 1 + p);

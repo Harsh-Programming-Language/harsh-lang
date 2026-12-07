@@ -210,11 +210,11 @@ pub fn prepare(src: &str) -> (String, Vec<Zone>) {
     // single tokens too, which is all the scan needs — a `}` inside one of
     // them is text, not a brace.
     let Ok(toks) = crate::lex::lex_rust(src) else {
-        return (src.to_string(), Vec::new());
+        return (crate::ranges::empty_item_bodies(src), Vec::new());
     };
     let zs = zones(&toks);
     if zs.is_empty() {
-        return (src.to_string(), zs);
+        return (crate::ranges::empty_item_bodies(src), zs);
     }
-    (blank_out(src, &zs), zs)
+    (crate::ranges::empty_item_bodies(&blank_out(src, &zs)), zs)
 }

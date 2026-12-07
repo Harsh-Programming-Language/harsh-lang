@@ -88,7 +88,7 @@ use std.mem.MaybeUninit
 fn main$:
     // Memory for four Strings, not yet any String in it.
     let mut slots: [MaybeUninit<String>; 4] = std.array.from_fn (|_| MaybeUninit.uninit$)
-    for (i, slot) in slots <- iter_mut$ <- enumerate$:
+    for ( i, slot ) in slots <- iter_mut$ <- enumerate$:
         let _ = slot <- write (format! "item {i}")
     // Our promise: every slot was written.
     let items: [String; 4] = slots <- map (|s| unsafe: s <- assume_init$)

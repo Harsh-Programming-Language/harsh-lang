@@ -23,8 +23,11 @@ pub mod layout;
 pub mod mac;
 pub mod procmac;
 pub mod lex;
+pub mod manifest;
 #[cfg(feature = "remap")]
 pub mod remap;
 pub mod rawzone;
+pub mod ranges;
 pub mod rules;
+pub mod rustfmt;
 pub mod unbrace;

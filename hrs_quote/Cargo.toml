@@ -1,6 +1,6 @@
 [package]
 name = "hrs_quote"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["Bahiminin Benoit Dah"]
 license = "MPL-2.0"
@@ -8,7 +8,7 @@ description = "Harsh's `quote`: build a token stream from a template written in 
 repository = "https://gitlab.com/bahiminin.benoit.dah.opensource/harsh-lang"
 keywords = ["harsh", "macro", "quote", "proc-macro"]
 categories = ["development-tools::procedural-macro-helpers"]
-rust-version = "1.75"
+rust-version = "1.85"
 readme = "README.md"
 
 [dependencies]

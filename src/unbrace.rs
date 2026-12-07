@@ -29,6 +29,85 @@ enum Brace {
     UseGroup,
     /// Struct literal, closure body, macro body: left verbatim.
     Verbatim,
+    /// An item's empty body, `impl X for T {}`, `mod m {}`, `struct S {}`:
+    /// written `\ ()` (the user's ruling, 2026-11-29), so nothing on the
+    /// next line can be taken for it.
+    EmptyItem,
+}
+
+/// Is the brace at `open` an item's body -- its statement starting, after
+/// attributes and `pub`/`unsafe`/`default`, with `impl`, `trait`, `struct`,
+/// `enum`, `union`, `mod` or `extern`?
+fn item_body_brace(toks: &[Token], open: usize) -> bool {
+    let mut k = open;
+    let mut d = 0i32;
+    while k > 0 {
+        let t = &toks[k - 1];
+        match t.kind {
+            Tk::Close(_) => d += 1,
+            Tk::Open(_) => {
+                if d == 0 {
+                    break;
+                }
+                d -= 1;
+            }
+            Tk::Semi if d == 0 => break,
+            _ => {}
+        }
+        if d == 0 && t.kind == Tk::Close('}') {
+            break;
+        }
+        k -= 1;
+    }
+    // A `}` that stopped the walk belongs to the item before.
+    if k < open && toks[k].kind == Tk::Close('}') {
+        k += 1;
+    }
+    let sig: Vec<&Token> = toks[k..open].iter().filter(|t| !t.is_comment()).collect();
+    let mut j = 0;
+    while j < sig.len() {
+        if sig[j].kind == Tk::Hash {
+            // `#[..]` / `#![..]`
+            j += 1;
+            if j < sig.len() && sig[j].kind == Tk::Punct && sig[j].text == "!" {
+                j += 1;
+            }
+            if j < sig.len() && sig[j].kind == Tk::Open('[') {
+                let mut dd = 0i32;
+                while j < sig.len() {
+                    match sig[j].kind {
+                        Tk::Open(_) => dd += 1,
+                        Tk::Close(_) => {
+                            dd -= 1;
+                            if dd == 0 {
+                                j += 1;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    j += 1;
+                }
+            }
+            continue;
+        }
+        if sig[j].is_kw("pub") {
+            j += 1;
+            if j < sig.len() && sig[j].kind == Tk::Open('(') {
+                while j < sig.len() && sig[j].kind != Tk::Close(')') {
+                    j += 1;
+                }
+                j += 1;
+            }
+            continue;
+        }
+        if sig[j].is_kw("unsafe") || sig[j].is_kw("default") {
+            j += 1;
+            continue;
+        }
+        break;
+    }
+    j < sig.len() && ["impl", "trait", "struct", "enum", "union", "mod", "extern"].iter().any(|w| sig[j].is_kw(w))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,7 +142,12 @@ pub fn convert(src: &str) -> Result<String, String> {
     convert_inner(src)
 }
 
+
 fn convert_inner(src: &str) -> Result<String, String> {
+    // A range's bounds that are not atoms are isolated first, on the Rust:
+    // parens never change its meaning (the user's rule, 2026-11-29, C3).
+    let isolated = crate::ranges::harsh_spacing(&crate::ranges::isolate_range_bounds(src));
+    let src = isolated.as_str();
     // The file's marks are thread-local, and a hole is converted by a nested
     // call: the outer file's marks come back when it returns (a hole reset
     // them, so after `json!`'s holes `*x > 0` was written `*x> 0`, 0.7.5).
@@ -133,7 +217,7 @@ fn convert_marked(src: &str) -> Result<String, String> {
     }
     let pc = param_commas(&toks);
     let ep = empty_params(&toks);
-    let mut w = Writer { out: String::new(), restart_at: None, level: 0, at_line_start: true, param_commas: pc, empty_params: ep, src, in_enum_body: false, errors: Vec::new() };
+    let mut w = Writer { out: String::new(), restart_at: None, level: 0, shift: 0, if_chains: Vec::new(), at_line_start: true, param_commas: pc, empty_params: ep, src, in_enum_body: false, errors: Vec::new() };
     w.emit(&toks, &classes, 0, toks.len(), Kind::Items);
     // A piece of Rust in a DSL body that could not be written as Harsh stops
     // the conversion (the user's ruling, 2026-09-23: no silent failure).
@@ -190,7 +274,7 @@ fn classify_all(toks: &[Token]) -> Classes {
         // An empty block has no body to indent, so it keeps its braces. Harsh
         // rejects a block opener with nothing under it.
         let empty = close == usize::MAX
-            || toks[i + 1..close.min(n)].iter().all(|t| t.is_comment());
+            || toks[(i + 1)..close.min(n)].iter().all(|t| t.is_comment());
         // An empty *function* body is written `()` -- the unit, with any
         // comment inside as lines above it -- so it needs no braces; an
         // empty struct, impl or match keeps `{ }` on one line.
@@ -198,6 +282,7 @@ fn classify_all(toks: &[Token]) -> Classes {
             let mut k = i;
             let mut d = 0i32;
             let mut is_fn = false;
+            let mut saw_in = false;
             while k > 0 {
                 k -= 1;
                 match toks[k].kind {
@@ -209,7 +294,14 @@ fn classify_all(toks: &[Token]) -> Classes {
                         d -= 1;
                     }
                     Tk::Semi if d == 0 => break,
-                    Tk::Ident if d == 0 && toks[k].is_kw("fn") => {
+                    // A control block's empty body likewise: `if a {} else
+                    // if b {..}` was written `if a { } else if b:`, its
+                    // `else` stranded (found 2026-12-01).
+                    // A match arm's body (`_ => {}`) ends
+                    // the search: what came before is another arm's.
+                    Tk::FatArrow if d == 0 => break,
+                    Tk::Ident if d == 0 && toks[k].text == "in" => saw_in = true,
+                    Tk::Ident if d == 0 && (matches!(toks[k].text.as_str(), "fn" | "if" | "else" | "while" | "loop") || (toks[k].text == "for" && saw_in)) => {
                         is_fn = true;
                         break;
                     }
@@ -259,7 +351,9 @@ fn classify_all(toks: &[Token]) -> Classes {
         // classified as at depth zero -- a `match`, an `if`, a closure body
         // all become blocks. Inside `[ .. ]` the layout is off.
         let transparent = depth_at[i] == 0 || paren_depth_only(toks, i, &brace);
-        brace[i] = if record_variant {
+        brace[i] = if empty && close != usize::MAX && item_body_brace(toks, i) {
+            Brace::EmptyItem
+        } else if record_variant {
             Brace::Block(Kind::Commas)
         } else if !transparent || empty {
             Brace::Verbatim
@@ -286,11 +380,23 @@ fn classify_all(toks: &[Token]) -> Classes {
         let macro_body = i > 0 && toks[i - 1].kind == Tk::Punct && toks[i - 1].text == "!";
         let hole = enclosing_open(toks, i).map_or(false, |o| o > 0 && toks[o - 1].kind == Tk::Punct && toks[o - 1].text == "!");
         let transcriber = i > 0 && toks[i - 1].kind == Tk::FatArrow;
+        // A struct literal spanning lines is Harsh's `P\` with its fields
+        // beneath -- layout, not a Rust brace: a closure in a field's value
+        // is a block like anywhere else (`first = v <- position (|&x|:` /
+        // body). Kept verbatim, a body over several lines became braces
+        // over several lines, which Harsh refuses (found 2026-11-30).
+        let literal_lines = close != usize::MAX
+            && toks[(i + 1)..close].iter().any(|t| t.line_start.is_some())
+            && i > 0
+            && toks[i - 1].kind == Tk::Ident
+            && !crate::rules::is_keyword(&toks[i - 1].text);
         if macro_body || hole || transcriber {
             continue;
         }
         for j in (i + 1)..close {
-            if toks[j].kind == Tk::Open('{') {
+            // In a literal over several lines, only a block that fits on its
+            // line keeps its braces (the converter's rule, 2026-09-24).
+            if toks[j].kind == Tk::Open('{') && !(literal_lines && spans_lines(toks, j)) {
                 brace[j] = Brace::Verbatim;
             }
         }
@@ -516,7 +622,7 @@ fn innermost_open_is_tuple(toks: &[Token], i: usize) -> bool {
         return false;
     }
     let mut d = 0i32;
-    for t in &toks[open + 1..] {
+    for t in &toks[(open + 1)..] {
         match t.kind {
             Tk::Open(_) => d += 1,
             Tk::Close(_) if d == 0 => return false,
@@ -562,12 +668,69 @@ fn paren_depth_only(toks: &[Token], i: usize, brace: &[Brace]) -> bool {
     stack.iter().enumerate().all(|(n, &(c, k))| {
         c == '('
             || (c == '{' && matches!(brace[k], Brace::Block(_)))
+            || (c == '{' && literal_over_lines(toks, k) && spans_lines(toks, i))
             || (c == '{' && k > 0 && toks[k - 1].kind == Tk::Punct && toks[k - 1].text == "!")
             || (c == '{' && n > 0 && {
                 let (pc, pk) = stack[n - 1];
                 pc == '{' && pk > 0 && toks[pk - 1].kind == Tk::Punct && toks[pk - 1].text == "!"
             })
     })
+}
+
+/// Does the group opened at `i` close on a later line? A block that fits on
+/// its line keeps its braces (the converter's rule, 2026-09-24).
+fn spans_lines(toks: &[Token], i: usize) -> bool {
+    let mut d = 0i32;
+    for t in &toks[i..] {
+        match t.kind {
+            Tk::Open(_) => d += 1,
+            Tk::Close(_) => {
+                d -= 1;
+                if d == 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+        if d >= 1 && t.line_start.is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Is the `{` at `k` a struct literal written over several lines -- Harsh's
+/// `P\` with its fields beneath, which is layout (2026-11-30)?
+fn literal_over_lines(toks: &[Token], k: usize) -> bool {
+    if k == 0 || toks[k - 1].kind != Tk::Ident || crate::rules::is_keyword(&toks[k - 1].text) || BLOCK_KEYWORDS.contains(&toks[k - 1].text.as_str()) {
+        return false;
+    }
+    let mut d = 0i32;
+    let mut over = false;
+    for (j, t) in toks[k..].iter().enumerate() {
+        match t.kind {
+            Tk::Open(_) => d += 1,
+            Tk::Close(_) => {
+                d -= 1;
+                if d == 0 {
+                    // A literal that is a chain's receiver, `Counter {` /
+                    // `count: 0,` / `}.skip(1)`, is written on one line:
+                    // `(Counter\ count = 0) <- skip 1`; `hrs fmt` breaks it
+                    // when it is too long (2026-12-01; it was `count = 0)    <-
+                    // skip 1)`). Not one holding a comment.
+                    let close = k + j;
+                    let receiver = toks.get(close + 1).map_or(false, |n| n.text == "." || n.kind == Tk::TupleIdx);
+                    let comment = toks[k..close].iter().any(|x| x.is_comment());
+                    return over && !(receiver && !comment);
+                }
+            }
+            _ => {}
+        }
+        if d >= 1 && t.line_start.is_some() {
+            over = true;
+        }
+    }
+    over
 }
 
 /// Whether `toks` holds nothing but comments and whole attributes, `#[…]`
@@ -829,6 +992,14 @@ struct Writer<'a> {
     /// Pieces of Rust in a DSL body that could not be written as Harsh.
     errors: Vec<String>,
     level: usize,
+    /// Extra columns past `level`'s: an `if` that starts mid-line puts its
+    /// bodies one unit past itself and its `else` under itself (the user's
+    /// rule, 2026-11-29), at a column no level reaches. Set while its chain
+    /// is written.
+    shift: isize,
+    /// Each mid-line `if` chain being written: the shift before it, and the
+    /// level its blocks open at.
+    if_chains: Vec<(isize, usize)>,
     at_line_start: bool,
     /// Commas that separate parameters of a `fn` declaration, each mapped to
     /// the `(` of its list. Harsh writes one group per parameter, so each of
@@ -883,23 +1054,49 @@ fn empty_params(toks: &[Token]) -> std::collections::HashSet<usize> {
 
 impl<'a> Writer<'a> {
     /// The indentation of the output line being written.
+    /// The level of the line being written, its columns less the shift of a
+    /// mid-line `if` chain (which `indent` adds back).
+    fn line_level(&self) -> usize {
+        ((self.current_line_indent() as isize - self.shift).max(0) as usize) / 4
+    }
+
     fn current_line_indent(&self) -> usize {
         // The *logical* line: one that begins inside a string continued
         // from a line above belongs to the line the string began on -- as
         // Harsh's layout reads it. (`format!("a \\ {t} b", t = if ..)` put
         // an `else:` at the continuation's column, found 2026-10-04.)
-        let lines: Vec<&str> = self.out.rsplit('\n').take(60).collect();
-        let lines: Vec<&str> = lines.into_iter().rev().collect();
+        // Every line, from the file's start: a raw string may open far above
+        // (the playground page's ran 70 lines past the window of 60 there was).
+        let lines: Vec<&str> = self.out.split('\n').collect();
+        // A raw string, `r#"…"#`, ends only at a `"` with as many `#`s, and
+        // holds no escapes and no comments: its inner quotes and `//` once
+        // flipped the state (the website's playground page, 2026-12-06).
         let mut inside = false; // string state at each line's start
+        let mut raw: Option<usize> = None; // inside a raw string, its `#`s
         let mut starts_inside = Vec::with_capacity(lines.len());
         for l in &lines {
-            starts_inside.push(inside);
+            starts_inside.push(inside || raw.is_some());
             let b = l.as_bytes();
             let mut i = 0;
             while i < b.len() {
+                if let Some(n) = raw {
+                    if b[i] == b'"' && b[(i + 1)..].iter().take(n).filter(|&&c| c == b'#').count() == n && i + n < b.len() {
+                        raw = None;
+                        i += n;
+                    }
+                    i += 1;
+                    continue;
+                }
                 match b[i] {
                     b'\\' if inside => i += 1,
                     b'\'' if !inside && i + 2 < b.len() && b[i + 2] == b'\'' => i += 2,
+                    b'r' if !inside && (i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') || (b[i - 1] == b'b' && (i == 1 || !(b[i - 2].is_ascii_alphanumeric() || b[i - 2] == b'_')))) => {
+                        let n = b[(i + 1)..].iter().take_while(|&&c| c == b'#').count();
+                        if b.get(i + 1 + n) == Some(&b'"') {
+                            raw = Some(n);
+                            i += n + 1;
+                        }
+                    }
                     b'"' => inside = !inside,
                     b'/' if !inside && i + 1 < b.len() && b[i + 1] == b'/' => break,
                     _ => {}
@@ -927,11 +1124,45 @@ impl<'a> Writer<'a> {
 
     fn indent(&mut self) {
         if self.at_line_start {
-            for _ in 0..self.level {
-                self.out.push_str("    ");
+            let n = (self.level * 4) as isize + self.shift;
+            for _ in 0..n.max(0) {
+                self.out.push(' ');
             }
             self.at_line_start = false;
         }
+    }
+
+    /// The column of an `if` that starts mid-line on the line being written
+    /// and opens the block now written -- `let k = if c`, `(if fold`, `+= if
+    /// c` -- or `None` when the line begins the chain itself (`if c`, `else
+    /// if c`).
+    fn midline_if_col(&self) -> Option<usize> {
+        let line = self.out.rsplit('\n').next().unwrap_or("");
+        let masked = mask_literals(line);
+        let first = masked.split_whitespace().next()?;
+        if matches!(first, "if" | "else" | "while" | "for" | "loop" | "match") {
+            return None;
+        }
+        // The last `if` word at the line's outermost open depth.
+        let b = masked.as_bytes();
+        let mut best = None;
+        let mut d = 0i32;
+        let mut depth_at = vec![0i32; b.len() + 1];
+        for (k, &c) in b.iter().enumerate() {
+            depth_at[k] = d;
+            match c {
+                b'(' | b'[' => d += 1,
+                b')' | b']' => d -= 1,
+                _ => {}
+            }
+        }
+        for (k, _) in masked.match_indices("if ") {
+            let before_ok = k == 0 || !(b[k - 1].is_ascii_alphanumeric() || b[k - 1] == b'_');
+            if before_ok && depth_at[k] == d {
+                best = Some(k);
+            }
+        }
+        best
     }
 
     fn word(&mut self, s: &str, space_before: bool) {
@@ -1158,6 +1389,13 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// Does the list `toks[open]`..`toks[close]` end with a comma at its own
+    /// depth, `(a, b,)`?
+    fn trailing_comma(toks: &[Token], open: usize, close: usize) -> bool {
+        let last = ((open + 1)..close).rev().find(|&k| !toks[k].is_comment());
+        last.map_or(false, |k| toks[k].kind == Tk::Comma)
+    }
+
     /// A Rust argument list `( a, b )` becomes juxtaposed atoms. Each argument
     /// that is not already an atom is isolated in parentheses, recursively.
     fn args_of(toks: &[Token], open: usize, close: usize) -> Vec<(usize, usize)> {
@@ -1236,7 +1474,7 @@ impl<'a> Writer<'a> {
         let mut params: Vec<(usize, usize)> = Vec::new();
         let mut d = 0i32;
         let mut start = open + 1;
-        for k in open + 1..close {
+        for k in (open + 1)..close {
             match toks[k].kind {
                 Tk::Open(_) => d += 1,
                 Tk::Close(_) => d -= 1,
@@ -1451,11 +1689,11 @@ impl<'a> Writer<'a> {
         let object_array = |k: usize| {
             toks[k].kind == Tk::Open('[') && {
                 let c = Self::partner_of(toks, k, close);
-                (k + 1..c).any(|j| toks[j].kind == Tk::Open('{') && sig(j + 1).map_or(false, |a| toks[a].kind == Tk::Str) && sig(j + 1).and_then(|a| sig(a + 1)).map_or(false, |b| toks[b].kind == Tk::Colon))
+                ((k + 1)..c).any(|j| toks[j].kind == Tk::Open('{') && sig(j + 1).map_or(false, |a| toks[a].kind == Tk::Str) && sig(j + 1).and_then(|a| sig(a + 1)).map_or(false, |b| toks[b].kind == Tk::Colon))
             }
         };
         // An `=` that ends at a `=>` is a `select!` arm's.
-        let arm_eq_of = |k: usize| toks[k].kind == Tk::Eq && sig(k + 1).map_or(false, |v| toks[value_end(v, false) + 1..close].iter().find(|u| !u.is_comment()).map_or(false, |u| u.kind == Tk::FatArrow));
+        let arm_eq_of = |k: usize| toks[k].kind == Tk::Eq && sig(k + 1).map_or(false, |v| toks[(value_end(v, false) + 1)..close].iter().find(|u| !u.is_comment()).map_or(false, |u| u.kind == Tk::FatArrow));
         // `d` counts brackets that are Rust's; a DSL's own body braces
         // (`div {`, `for … {`) are transparent, scanned as the body is.
         let mut d = 0i32;
@@ -1470,13 +1708,13 @@ impl<'a> Writer<'a> {
                 k += 1;
                 continue;
             }
-            let prev = (open + 1..k).rev().find(|&j| !toks[j].is_comment()).map(|j| &toks[j]);
+            let prev = ((open + 1)..k).rev().find(|&j| !toks[j].is_comment()).map(|j| &toks[j]);
             // A string of the DSL: Rust code in its format slots becomes a
             // hole, `"Hello {@: name <- to_uppercase$ :@}"` (the user's
             // ruling, 2026-10-12: what looks like Rust is made a hole).
             if t.kind == Tk::Str {
                 let lo = t.span.lo as usize;
-                for (a, b) in format_slots(&src[lo..t.span.hi as usize]) {
+                for (a, b) in format_slots(&src[lo..(t.span.hi as usize)]) {
                     slots.push((lo + a, lo + b));
                 }
             }
@@ -1499,7 +1737,7 @@ impl<'a> Writer<'a> {
                     continue;
                 }
                 let c = Self::partner_of(toks, k, close);
-                let inner: Vec<&Token> = toks[k + 1..c].iter().filter(|t| !t.is_comment()).collect();
+                let inner: Vec<&Token> = toks[(k + 1)..c].iter().filter(|t| !t.is_comment()).collect();
                 // Yew's `{ for EXPR }`: `for` without `in` is the DSL's, the
                 // iterator after it Rust (0.7.5).
                 if inner.len() > 1 && inner[0].is_kw("for") && !inner.iter().any(|t| t.is_kw("in")) {
@@ -1523,7 +1761,7 @@ impl<'a> Writer<'a> {
             // follows the arm's start, and a `=>` ends the value. The pattern
             // is a hole unless it is a bare name; so is the handler.
             if d == 0 && arm_eq_of(k) {
-                let start = (open + 1..k).rev().take_while(|&j| !(d == 0 && (toks[j].kind == Tk::Comma || toks[j].kind == Tk::Close('}')))).last().unwrap_or(k);
+                let start = ((open + 1)..k).rev().take_while(|&j| !(d == 0 && (toks[j].kind == Tk::Comma || toks[j].kind == Tk::Close('}')))).last().unwrap_or(k);
                 let pat: Vec<usize> = (start..k).filter(|&j| !toks[j].is_comment()).collect();
                 if pat.len() > 1 {
                     holes.push((toks[pat[0]].span.lo as usize, toks[*pat.last().unwrap()].span.hi as usize));
@@ -1562,7 +1800,7 @@ impl<'a> Writer<'a> {
                         let (hv, hl) = if toks[v].kind == Tk::Open('(') && Self::partner_of(toks, v, close) == last && last > v + 1 { (v + 1, last - 1) } else { (v, last) };
                         // A type before a declaration's body, `struct Perms:
                         // u32 { const … }` (`bitflags!`), is no value.
-                        let decl_type = sig(last + 1).map_or(false, |b| toks[b].kind == Tk::Open('{')) && toks[open + 1..k].iter().rev().take(3).any(|t| t.is_kw("struct") || t.is_kw("enum"));
+                        let decl_type = sig(last + 1).map_or(false, |b| toks[b].kind == Tk::Open('{')) && toks[(open + 1)..k].iter().rev().take(3).any(|t| t.is_kw("struct") || t.is_kw("enum"));
                         if !literal_range(hv, hl) && !decl_type {
                             holes.push((toks[hv].span.lo as usize, toks[hl].span.hi as usize));
                         }
@@ -1580,7 +1818,7 @@ impl<'a> Writer<'a> {
                 let after = sig(c + 1).map(|a| toks[a].kind.clone());
                 if c > k + 1 && !matches!(after, Some(Tk::Eq) | Some(Tk::FatArrow)) {
                     if !literal_range(k + 1, c - 1) {
-                        let inner: Vec<&Token> = toks[k + 1..c].iter().filter(|t| !t.is_comment()).collect();
+                        let inner: Vec<&Token> = toks[(k + 1)..c].iter().filter(|t| !t.is_comment()).collect();
                         if let (Some(a), Some(b)) = (inner.first(), inner.last()) {
                             holes.push((a.span.lo as usize, b.span.hi as usize));
                         }
@@ -1765,6 +2003,15 @@ impl<'a> Writer<'a> {
     /// it, in expression position, its body fields -- rather than a pattern
     /// (`let Name { .. } =`, `Name { .. } =>`, `if let`, `for`) or a block?
     fn is_struct_literal(toks: &[Token], open: usize, close: usize) -> bool {
+        Self::struct_literal_at(toks, open, close, false)
+    }
+
+    /// `P {}`: a struct literal with no fields, by the same tests.
+    fn is_empty_struct_literal(toks: &[Token], open: usize, close: usize) -> bool {
+        close == open + 1 && Self::struct_literal_at(toks, open, close, true)
+    }
+
+    fn struct_literal_at(toks: &[Token], open: usize, close: usize, empty: bool) -> bool {
         // The path before the brace.
         let mut k = open;
         let mut path_start = None;
@@ -1789,7 +2036,13 @@ impl<'a> Writer<'a> {
         }
         if first > 0 {
             let b = &toks[first - 1];
-            if b.kind == Tk::Ident && (crate::rules::is_keyword(&b.text) || BLOCK_KEYWORDS.contains(&b.text.as_str()) || matches!(b.text.as_str(), "in" | "mut" | "ref")) {
+            // A keyword before the path ends the expression's start, except
+            // the two that take a value, `return` and `break`: `return P { .. }`
+            // is a literal like any other (CarLab's C2, 2026-11-29).
+            if b.kind == Tk::Ident
+                && !matches!(b.text.as_str(), "return" | "break")
+                && (crate::rules::is_keyword(&b.text) || BLOCK_KEYWORDS.contains(&b.text.as_str()) || matches!(b.text.as_str(), "in" | "mut" | "ref"))
+            {
                 return false;
             }
             // After `!` it is a macro's body. After `&` it is a reference to
@@ -1841,7 +2094,7 @@ impl<'a> Writer<'a> {
         // depth-zero `=` make it a pattern. A closer at depth zero ends the
         // expression (`Err(LexError { .. })`), as do `;`, `,`, and a chain.
         let mut d = 0i32;
-        for x in &toks[close + 1..] {
+        for x in &toks[(close + 1)..] {
             match x.kind {
                 Tk::Open(_) => d += 1,
                 Tk::Close(_) => {
@@ -1857,7 +2110,10 @@ impl<'a> Writer<'a> {
             }
         }
         // The body is fields, or empty.
-        let inner: Vec<&Token> = toks[open + 1..close].iter().filter(|t| !t.is_comment()).collect();
+        let inner: Vec<&Token> = toks[(open + 1)..close].iter().filter(|t| !t.is_comment()).collect();
+        if empty {
+            return inner.is_empty();
+        }
         !inner.is_empty()
             && (matches!(inner[0].kind, Tk::Ident | Tk::DotDot)
                 && (inner.len() == 1 || inner.iter().any(|t| matches!(t.kind, Tk::Colon | Tk::Comma | Tk::DotDot))))
@@ -1961,7 +2217,7 @@ impl<'a> Writer<'a> {
             }
             let mut d = 0i32;
             let mut arm = false;
-            for x in &toks[close + 1..] {
+            for x in &toks[(close + 1)..] {
                 match x.kind {
                     Tk::Open(_) => d += 1,
                     // Out through the parens a `Some(..)` puts around the
@@ -1988,7 +2244,7 @@ impl<'a> Writer<'a> {
             }
         }
         // Body: names, `..`, `name: pat`, nested patterns -- but not braces.
-        !toks[open + 1..close].iter().any(|t| t.kind == Tk::Open('{'))
+        !toks[(open + 1)..close].iter().any(|t| t.kind == Tk::Open('{'))
     }
 
     /// Write a struct literal in Harsh's form. `Name` has already been
@@ -1998,7 +2254,7 @@ impl<'a> Writer<'a> {
         let mut fields: Vec<(usize, usize)> = Vec::new();
         let mut d = 0i32;
         let mut start = open + 1;
-        for k in open + 1..close {
+        for k in (open + 1)..close {
             match toks[k].kind {
                 Tk::Open(_) => d += 1,
                 Tk::Close(_) => d -= 1,
@@ -2012,7 +2268,13 @@ impl<'a> Writer<'a> {
         if start < close && toks[start..close].iter().any(|t| !t.is_comment()) {
             fields.push((start, close));
         }
-        let multi = toks[close].line != toks[open].line;
+        // A literal that is a chain's receiver, `Counter {` / `count: 0,` /
+        // `}.skip(1)`, is written on one line, `(Counter\ count = 0) <- skip 1`;
+        // `hrs fmt` breaks it if it is too long (2026-12-01: it was `count =
+        // 0)    <- skip 1)`). Not one holding a comment.
+        let receiver = toks.get(close + 1).map_or(false, |n| n.text == "." || n.kind == Tk::TupleIdx);
+        let commented = toks[open..close].iter().any(|t| t.is_comment());
+        let multi = toks[close].line != toks[open].line && !(receiver && !commented);
         while self.out.ends_with(' ') {
             self.out.pop();
         }
@@ -2021,13 +2283,13 @@ impl<'a> Writer<'a> {
         if multi {
             let line = self.out.rsplit('\n').next().unwrap_or("").to_string();
             if let Some(eq) = line.rfind(" = ") {
-                let name = line[eq + 3..].to_string();
+                let name = line[(eq + 3)..].to_string();
                 if !name.contains(' ') {
                     let cut = self.out.len() - name.len() - 1;
                     self.out.truncate(cut);
                     let ind = self.current_line_indent();
                     self.out.push('\n');
-                    for _ in 0..ind + 4 {
+                    for _ in 0..(ind + 4) {
                         self.out.push(' ');
                     }
                     self.out.push_str(&name);
@@ -2041,7 +2303,7 @@ impl<'a> Writer<'a> {
         }
         if multi {
             let saved = self.level;
-            self.level = self.current_line_indent() / 4 + 1;
+            self.level = self.line_level() + 1;
             for (a, b) in fields {
                 self.newline();
                 self.indent();
@@ -2369,7 +2631,7 @@ impl<'a> Writer<'a> {
             // on its own line and the chain after the `)`, it does.
             if expr && t.kind == Tk::Ident && matches!(t.text.as_str(), "if" | "match" | "unsafe" | "loop") {
                 if let Some(end) = Self::block_expr_end(toks, cl, i, to) {
-                    let chained = end < to && matches!(toks[end].kind, Tk::Dot | Tk::LArrow) && toks[end + 1..to].iter().any(|n| n.kind == Tk::Ident);
+                    let chained = end < to && matches!(toks[end].kind, Tk::Dot | Tk::LArrow) && toks[(end + 1)..to].iter().any(|n| n.kind == Tk::Ident);
                     // The same for an operand with more of the expression
                     // after it, `a && match k { .. } && b`: beneath a
                     // block nothing can continue the line, so the `&& b` was
@@ -2403,15 +2665,7 @@ impl<'a> Writer<'a> {
             // Clone`), in every region.
             let type_app = t.kind == Tk::Ident
                 && (matches!(t.text.as_str(), "Fn" | "FnMut" | "FnOnce")
-                    || (t.text == "fn"
-                        && prev.map_or(false, |p| {
-                            matches!(p.kind, Tk::Colon | Tk::Lt | Tk::Comma | Tk::Open('('))
-                                || p.text == "->"
-                                || p.text == "&"
-                                || p.is_kw("dyn")
-                                || p.is_kw("impl")
-                                || p.is_kw("mut")
-                        })));
+                    || (t.text == "fn" && toks.get(i + 1).is_some_and(|next| next.kind == Tk::Open('('))));
             let in_attr = attr_depth.is_some();
             if (expr || type_app || in_attr) && matches!(t.kind, Tk::Ident) && !(t.text == "fn" && !type_app) {
                 // A type's `fn` is a keyword to the atom rule; here it is a head.
@@ -2461,7 +2715,7 @@ impl<'a> Writer<'a> {
                         if let Some(ce) = Self::atom_end(toks, ae, to) {
                             let close = ce - 1;
                             let mut d = 0i32;
-                            let repeat = toks[ae + 1..close].iter().any(|x| {
+                            let repeat = toks[(ae + 1)..close].iter().any(|x| {
                                 match x.kind {
                                     Tk::Open(_) => d += 1,
                                     Tk::Close(_) => d -= 1,
@@ -2476,7 +2730,7 @@ impl<'a> Writer<'a> {
                                 }
                                 self.run_span(toks, cl, i, ae, false);
                                 // Its inside is Rust, copied as written.
-                                let inside = self.src[toks[ae].span.hi as usize..toks[close].span.lo as usize].trim();
+                                let inside = self.src[(toks[ae].span.hi as usize)..(toks[close].span.lo as usize)].trim();
                                 self.out.push_str(&format!(" {{ {inside} }}"));
                                 i = ce;
                                 prev = Some(&toks[close]);
@@ -2494,7 +2748,15 @@ impl<'a> Writer<'a> {
                     if bang_call {
                         if let Some(ce) = Self::atom_end(toks, ae, to) {
                             let close = ce - 1;
-                            if !Self::is_expression_list(toks, ae + 1, close) {
+                            // A trailing comma a macro can see keeps the stream
+                            // whole too (ChatGPT's review of 1.0.0-rc.2):
+                            // `stringify!(north,)` is "north,", and a macro may
+                            // pick its rule by the comma; the juxtaposed form
+                            // drops it. Every macro: a name does not say which
+                            // macro it is, and a local `vec!` counted the comma
+                            // (the review of 1.0.0-rc.3; the user's rule:
+                            // Harsh does not guess a macro's intent).
+                            if Self::trailing_comma(toks, ae, close) || !Self::is_expression_list(toks, ae + 1, close) {
                                 self.indent();
                                 if prev.is_some() && !self.out.ends_with(' ') && !self.out.ends_with('\n') && !self.out.ends_with('(') {
                                     self.out.push(' ');
@@ -2502,7 +2764,7 @@ impl<'a> Writer<'a> {
                                 self.run_span(toks, cl, i, ae, false);
                                 let body = self.dsl_body(toks, ae, close);
                                 // The stream's own delimiter becomes a brace pair.
-                                let inner = &body[1..body.len() - 1];
+                                let inner = &body[1..(body.len() - 1)];
                                 self.out.push_str(&format!(" {{{inner}}}"));
                                 self.at_line_start = false;
                                 i = ce;
@@ -2534,7 +2796,10 @@ impl<'a> Writer<'a> {
                             // same: `cols(l)[i]` is `(cols l)[i]`, since
                             // `cols l[i]` indexes `l` (found by the round trip,
                             // 0.7.3).
-                            let indexed = ce < to && matches!(toks[ce].kind, Tk::TupleIdx | Tk::Open('[')) && !Self::args_of(toks, ae, close).is_empty();
+                            // A call on the call's result, `adder(2)(3)`,
+                            // the same: `(adder 2) 3` (2026-11-30).
+                            let called = ce < to && toks[ce].kind == Tk::Open('(') && toks[ce].span.lo == toks[close].span.hi;
+                            let indexed = ce < to && (matches!(toks[ce].kind, Tk::TupleIdx | Tk::Open('[')) || called) && !Self::args_of(toks, ae, close).is_empty();
                             if indexed {
                                 self.out.push('(');
                             }
@@ -2569,7 +2834,7 @@ impl<'a> Writer<'a> {
                                 let tuple = toks[*a].kind == Tk::Open('(') && {
                                     let mut d = 0i32;
                                     let mut comma = false;
-                                    for x in &toks[*a + 1..*b - 1] {
+                                    for x in &toks[(*a + 1)..(*b - 1)] {
                                         match x.kind {
                                             Tk::Open(_) => d += 1,
                                             Tk::Close(_) => d -= 1,
@@ -2606,9 +2871,32 @@ impl<'a> Writer<'a> {
                                         || (ae2 == Some(*b - 2)
                                             && toks[*b - 2].kind == Tk::Open('(')
                                             && toks[*b - 1].kind == Tk::Close(')'))));
-                                if atomic {
+                                // What renders as one Harsh atom needs no
+                                // parens: `g v[0]`, `g (f s).0`, `h (g a)..b`,
+                                // `take 1..(split n) 2` (2026-12-01: no
+                                // unnecessary parens either way). Written
+                                // first, then judged by Harsh's own atom rule.
+                                let one_line = toks[*a].line == toks[*b - 1].line;
+                                let mut rendered_atom = false;
+                                // Never a declaration's parameter: `fn f (&self) (x: T)`
+                                // keeps every group (a doc comment before the
+                                // `fn` hid it from the parameter table).
+                                let declared = toks[..i].iter().rev().find(|x| !x.is_comment()).map_or(false, |x| x.is_kw("fn"));
+                                if !atomic && !declared && !brace && !type_list && one_line && !toks[*a..*b].iter().any(|x| x.kind == Tk::Punct && x.text.contains('|')) {
+                                    let mark = self.out.len();
+                                    let was_start = self.at_line_start;
                                     self.run_span(toks, cl, *a, *b, true);
-                                } else {
+                                    let written = self.out[mark..].to_string();
+                                    if !written.contains('\n') && crate::juxt::is_one_atom(written.trim()) {
+                                        rendered_atom = true;
+                                    } else {
+                                        self.out.truncate(mark);
+                                        self.at_line_start = was_start;
+                                    }
+                                }
+                                if !rendered_atom && atomic {
+                                    self.run_span(toks, cl, *a, *b, true);
+                                } else if !rendered_atom {
                                     self.out.push('(');
                                     // An argument that opens a block ends
                                     // on a new line; its `)` takes a line
@@ -2627,13 +2915,13 @@ impl<'a> Writer<'a> {
                                             k += 1;
                                         }
                                         if k < *b && toks[k].kind == Tk::Punct && toks[k].text.starts_with('|') {
-                                            let bar_end = if toks[k].text == "||" { k + 1 } else { (k + 1..*b).find(|&j| toks[j].kind == Tk::Punct && toks[j].text == "|").map(|j| j + 1).unwrap_or(*b) };
+                                            let bar_end = if toks[k].text == "||" { k + 1 } else { ((k + 1)..*b).find(|&j| toks[j].kind == Tk::Punct && toks[j].text == "|").map(|j| j + 1).unwrap_or(*b) };
                                             bar_end < *b && toks[bar_end].kind == Tk::Open('{')
                                         } else {
                                             false
                                         }
                                     };
-                                    self.level = self.current_line_indent() / 4 + if closure_block { 1 } else { 0 };
+                                    self.level = self.line_level() + if closure_block { 1 } else { 0 };
                                     self.run_span(toks, cl, *a, *b, true);
                                     self.level = saved;
                                     while self.out.ends_with(' ') {
@@ -2736,7 +3024,7 @@ impl<'a> Writer<'a> {
                                     self.out.push_str(&tj.text);
                                     self.out.push('\\');
                                     let mut q: Option<&Token> = None;
-                                    for f in j + 2..m {
+                                    for f in (j + 2)..m {
                                         let tf = &toks[f];
                                         let fs = match tf.kind {
                                             Tk::Comma | Tk::Colon => false,
@@ -2782,6 +3070,30 @@ impl<'a> Writer<'a> {
             }
             match t.kind {
                 Tk::Open('{') => match cl.brace[i] {
+                    Brace::EmptyItem => {
+                        let close = cl.partner[i];
+                        while self.out.ends_with(' ') {
+                            self.out.pop();
+                        }
+                        self.out.push_str("\\ ()");
+                        self.at_line_start = false;
+                        prev = Some(&toks[close]);
+                        i = close + 1;
+                        // What follows on a later line is the next item.
+                        if let Some(next) = toks[i..to].iter().find(|t| !t.is_comment() || t.line > toks[close].line) {
+                            if next.line > toks[close].line {
+                                self.newline();
+                                // An author's blank line after it is kept, as
+                                // between any two items.
+                                let first = toks[i..to].iter().map(|t| t.line).min().unwrap_or(next.line);
+                                if first > toks[close].line + 1 && !self.out.ends_with("\n\n") {
+                                    self.out.push('\n');
+                                }
+                                self.restart_at = Some(i);
+                            }
+                        }
+                        continue;
+                    }
                     Brace::Block(kind) => {
                         let close = cl.partner[i];
                         self.indent();
@@ -2921,12 +3233,21 @@ impl<'a> Writer<'a> {
                         let was_enum = self.in_enum_body;
                         self.in_enum_body = kind == Kind::Commas && line.split_whitespace().any(|w| w == "enum");
                         let operand = operand_block;
+                        // An `if` that starts mid-line: its bodies one unit
+                        // past it, its `else` under it (2026-11-29, written
+                        // so by the converter itself from 0.11.0).
+                        let chain_start = if kind == Kind::Stmts && !operand { self.midline_if_col() } else { None };
+                        let saved_shift = self.shift;
+                        if let Some(c) = chain_start {
+                            self.shift = c as isize - (self.level * 4) as isize;
+                            self.if_chains.push((saved_shift, self.level));
+                        }
                         self.newline();
                         self.level += 1;
                         self.emit(toks, cl, i + 1, close.min(to), kind);
                         // An empty body: the unit is its one statement,
                         // after any comment.
-                        if close != usize::MAX && toks[i + 1..close.min(to)].iter().all(|t| t.is_comment()) {
+                        if close != usize::MAX && toks[(i + 1)..close.min(to)].iter().all(|t| t.is_comment()) {
                             self.newline();
                             self.indent();
                             self.out.push_str("()");
@@ -2935,6 +3256,12 @@ impl<'a> Writer<'a> {
                         self.level -= 1;
                         self.in_enum_body = was_enum;
                         self.newline();
+                        // The chain ends unless an `else` follows: then the
+                        // `else` takes the `if`'s column.
+                        let else_follows = close != usize::MAX && toks.get(close + 1).map_or(false, |t| t.is_kw("else"));
+                        if !else_follows && self.if_chains.last().map_or(false, |&(_, l)| l == self.level) {
+                            self.shift = self.if_chains.pop().unwrap().0;
+                        }
                         if operand {
                             self.indent();
                             self.out.push(')');
@@ -2959,6 +3286,18 @@ impl<'a> Writer<'a> {
                     Brace::Verbatim => {
                         let close = cl.partner[i];
                         let macro_body = i > 0 && toks[i - 1].kind == Tk::Punct && toks[i - 1].text == "!";
+                        // `P {}`, the literal with no fields: `P\ ()`, as an
+                        // empty item body is written (`struct P\ ()`).
+                        if !macro_body && close == i + 1 && close < to && !self.in_enum_body && Self::is_empty_struct_literal(toks, i, close) {
+                            while self.out.ends_with(' ') {
+                                self.out.pop();
+                            }
+                            self.out.push_str("\\ ()");
+                            self.at_line_start = false;
+                            prev = Some(&toks[close]);
+                            i = close + 1;
+                            continue;
+                        }
                         // (`macro_rules! name { .. }` never reaches here:
                         // `convert` copies it verbatim, a raw zone.)
                         // A Rust macro's brace body: the DSL is copied as
@@ -2975,7 +3314,7 @@ impl<'a> Writer<'a> {
                             // moved by as much as the line it starts on moved. Only
                             // whitespace at a line's start changes -- never inside a
                             // string that spans lines.
-                            let orig_line = self.src[..toks[i].span.lo as usize].rsplit('\n').next().unwrap_or("");
+                            let orig_line = self.src[..(toks[i].span.lo as usize)].rsplit('\n').next().unwrap_or("");
                             let orig_ind = (orig_line.len() - orig_line.trim_start().len()) as isize;
                             let out_line = self.out.rsplit('\n').next().unwrap_or("");
                             let out_ind = (out_line.len() - out_line.trim_start().len()) as isize;
@@ -3038,9 +3377,13 @@ impl<'a> Writer<'a> {
                                 }
                             }
                             self.out.push_str("\\ ");
+                            // `P {}` as a pattern: `P\ ()`, as the literal.
+                            if toks[(i + 1)..close].iter().all(|t| t.is_comment()) {
+                                self.out.push_str("()");
+                            }
                             self.at_line_start = false;
                             let mut pp: Option<&Token> = None;
-                            for k in i + 1..close {
+                            for k in (i + 1)..close {
                                 let tk = &toks[k];
                                 if tk.is_comment() {
                                     continue;
@@ -3078,9 +3421,9 @@ impl<'a> Writer<'a> {
                             // spanning lines keeps its parens: its fields are
                             // laid out beneath, and the parens are what hold
                             // that layout apart from the bracket's.
-                            let one_line = !toks[i + 1..close].iter().any(|t| t.line_start.is_some());
+                            let one_line = !toks[(i + 1)..close].iter().any(|t| t.line_start.is_some());
                             let last_in_brackets = one_line
-                                && toks[close + 1..]
+                                && toks[(close + 1)..]
                                     .iter()
                                     .find(|t| !t.is_comment())
                                     .map_or(false, |t| t.kind == Tk::Close(']'));
@@ -3111,7 +3454,7 @@ impl<'a> Writer<'a> {
                                     && {
                                         let mut d = 0i32;
                                         let mut semi = false;
-                                        for t in &toks[o + 1..] {
+                                        for t in &toks[(o + 1)..] {
                                             match t.kind {
                                                 Tk::Open(_) => d += 1,
                                                 Tk::Close(_) => d -= 1,
@@ -3158,8 +3501,19 @@ impl<'a> Writer<'a> {
                             // isolated, `(P\ r = 1) <- twice$`, or its list
                             // would take the chain (found 2026-10-03).
                             let reached = toks.get(close + 1).map_or(false, |t| t.text == ".");
-                            let in_brackets = (innermost_open_is_bracket(toks, i) && !last_in_brackets && !macro_list)
-                                || innermost_open_is_tuple(toks, i)
+                            // The last literal in its brackets is isolated too
+                            // (the user's ruling, 2026-11-30): the bracket's
+                            // commas and the literal's are two kinds, and only
+                            // isolation parens tell them apart.
+                            let _ = last_in_brackets;
+                            // In m!(P { .. }, Q { .. }) the call writer places
+                            // parentheses around each complete argument. A literal
+                            // inside a larger expression still needs its own pair.
+                            let whole_macro_argument = close + 1 == to
+                                && Self::atom_end(toks, from, i) == Some(i)
+                                && innermost.is_some_and(|o| o > 0 && toks[o].kind == Tk::Open('(') && toks[o - 1].text == "!");
+                            let in_brackets = (innermost_open_is_bracket(toks, i) && !macro_list)
+                                || (!whole_macro_argument && innermost_open_is_tuple(toks, i))
                                 || nested_inline
                                 || reached;
                             if in_brackets {
@@ -3171,6 +3525,14 @@ impl<'a> Writer<'a> {
                             }
                             self.struct_literal(toks, cl, i, close);
                             if in_brackets {
+                                // The `)` ends the literal's last line (the
+                                // user's ruling, 2026-11-30: parens belong to
+                                // what they isolate), never a line of its own,
+                                // where it read as a dedent.
+                                let kept = self.out.trim_end_matches([' ', '\n']).len();
+                                if self.out[kept..].contains('\n') {
+                                    self.out.truncate(kept);
+                                }
                                 self.out.push(')');
                             }
                             i = close + 1;
@@ -3210,7 +3572,7 @@ impl<'a> Writer<'a> {
                             }
                             self.word("(do:", true);
                             let saved = self.level;
-                            self.level = self.current_line_indent() / 4 + 1;
+                            self.level = self.line_level() + 1;
                             self.newline();
                             self.emit(toks, cl, i + 1, close, Kind::Stmts);
                             self.level = saved;
@@ -3298,6 +3660,37 @@ impl<'a> Writer<'a> {
                     i += 2;
                     continue;
                 }
+                // A call on a group's value, `(|x, y| x + y)(4, 5)`: its
+                // arguments juxtapose as any call's, `(..) 4 5` -- written
+                // tight, `( 4, 5 )` was a tuple, one argument (found
+                // 2026-11-30, 0.9.0 too). On one line only; a multi-line
+                // argument keeps the written form.
+                Tk::Open('(')
+                    if prev.map_or(false, |p| p.kind == Tk::Close(')') && p.span.hi == t.span.lo)
+                        && Self::atom_end(toks, i, to).map_or(false, |ce| toks[ce - 1].line == t.line)
+                        && !Self::args_of(toks, i, Self::atom_end(toks, i, to).unwrap() - 1).is_empty() =>
+                {
+                    let ce = Self::atom_end(toks, i, to).unwrap();
+                    let close = ce - 1;
+                    let args = Self::args_of(toks, i, close);
+                    for (a, b) in &args {
+                        self.out.push(' ');
+                        let atomic = Self::atom_end(toks, *a, *b) == Some(*b)
+                            && !matches!(toks[*a].kind, Tk::Open('{') | Tk::Open('['))
+                            && !(toks[*a].kind == Tk::Open('(') && toks[(*a + 1)..(*b - 1)].iter().any(|x| x.kind == Tk::Comma));
+                        if atomic {
+                            self.run_span(toks, cl, *a, *b, true);
+                        } else {
+                            self.out.push('(');
+                            self.run_span(toks, cl, *a, *b, true);
+                            self.out.push(')');
+                        }
+                    }
+                    self.at_line_start = false;
+                    prev = Some(&toks[close]);
+                    i = ce;
+                    continue;
+                }
                 // A parameter list with doc comments or attributes inside it
                 // -- a Leptos component's props -- takes the documented form:
                 // each parameter's doc lines above its own group, the
@@ -3314,7 +3707,7 @@ impl<'a> Writer<'a> {
                 }
                 Tk::Comma if self.param_commas.contains_key(&i) => {
                     let open = self.param_commas[&i];
-                    let trailing = toks[i + 1..to]
+                    let trailing = toks[(i + 1)..to]
                         .iter()
                         .find(|t| !t.is_comment())
                         .map(|t| t.kind == Tk::Close(')'))
@@ -3341,7 +3734,7 @@ impl<'a> Writer<'a> {
                     let start = self.restart_at.filter(|&r| r > from && r <= i).unwrap_or(from);
                     let mid_statement = (!only_attributes(&toks[start..i])
                         || (from > 0 && matches!(toks[from - 1].kind, Tk::Comma | Tk::Open('(') | Tk::Open('[')) && innermost_open_char(toks, from).map_or(false, |c| c != '{')))
-                        && toks[i + 1..to].iter().any(|n| !n.is_comment());
+                        && toks[(i + 1)..to].iter().any(|n| !n.is_comment());
                     self.indent();
                     if !self.out.ends_with(' ') && !self.out.ends_with('\n') {
                         self.out.push(' ');
@@ -3388,7 +3781,7 @@ fn mark_binary_amps(toks: &[Token]) {
         // `*` the same: a dereference is tight, `*x`, a product spaced
         // (it was written `* x` always -- found writing the developer book,
         // 0.7.3).
-        if !(t.kind == Tk::Punct && matches!(t.text.as_str(), "&" | "*" | "&&")) {
+        if !(t.kind == Tk::Punct && matches!(t.text.as_str(), "&" | "*" | "&&" | "-")) {
             continue;
         }
         let Some(p) = toks[..i].iter().rev().find(|q| !q.is_comment()) else { continue };
@@ -3431,7 +3824,7 @@ fn mark_binary_amps(toks: &[Token]) {
     for (i, t) in toks.iter().enumerate() {
         if matches!(t.kind, Tk::Lt | Tk::Gt) {
             let p = toks[..i].iter().rev().find(|q| !q.is_comment());
-            let n = toks[i + 1..].iter().find(|q| !q.is_comment());
+            let n = toks[(i + 1)..].iter().find(|q| !q.is_comment());
             if p.map_or(false, |p| p.span.hi < t.span.lo) && n.map_or(false, |n| t.span.hi < n.span.lo) {
                 set.insert(t.span.lo);
             }
@@ -3464,7 +3857,7 @@ fn mark_constructors(toks: &[Token]) {
             set.insert(toks[i + 1].text.clone());
         }
         if toks[i].is_kw("enum") && toks[i + 1].kind == Tk::Ident {
-            let Some(o) = (i + 2..toks.len()).find(|&k| toks[k].kind == Tk::Open('{')) else { break };
+            let Some(o) = ((i + 2)..toks.len()).find(|&k| toks[k].kind == Tk::Open('{')) else { break };
             let mut d = 0i32;
             let mut expect = true;
             let mut k = o;
@@ -3532,7 +3925,7 @@ fn prefixed_atom(toks: &[Token], a: usize, b: usize) -> bool {
 }
 
 fn is_binary_amp(t: &Token) -> bool {
-    t.kind == Tk::Punct && matches!(t.text.as_str(), "&" | "*" | "&&") && BINARY_AMPS.with(|b| b.borrow().contains(&t.span.lo))
+    t.kind == Tk::Punct && matches!(t.text.as_str(), "&" | "*" | "&&" | "-") && BINARY_AMPS.with(|b| b.borrow().contains(&t.span.lo))
 }
 
 /// Whether a space is written between `p` and `t`.
@@ -3558,9 +3951,22 @@ fn needs_space(prev: Option<&Token>, t: &Token) -> bool {
     if p.text == "!" && t.kind == Tk::Ident && !is_negation(p) {
         return true;
     }
+    // A minus written tight to what follows stays tight: the negative
+    // `-1`, `-x` (it was `- 1`, `g (- 1)`); a binary minus is spaced in Rust
+    // as written.
+    // A binary minus is spaced like every binary operator: since
+    // 2026-12-02 `5 -1` passes `-1` to `5` (it was written so for `5-1`).
+    if p.kind == Tk::Punct && p.text == "-" && p.span.hi == t.span.lo && !is_binary_amp(p) {
+        return false;
+    }
     // Bit-and and a product are spaced like every binary operator; a
     // reference and a dereference are tight.
     if is_binary_amp(p) || is_binary_amp(t) {
+        return true;
+    }
+    // `x? + 1`, `x? as usize`: an operator after `?` is spaced on both
+    // sides, as every operator is (2026-12-03).
+    if p.text == "?" && (is_binary_operator(t) || t.is_kw("as") || matches!(t.kind, Tk::Lt | Tk::Gt)) {
         return true;
     }
     if matches!(p.text.as_str(), "&" | "*" | "&&") && p.kind == Tk::Punct || p.text == "!" || p.text == "?" {
@@ -3633,7 +4039,7 @@ fn simple_if_else(toks: &[Token], from: usize, to: usize) -> Option<(usize, usiz
     }
     let mut d = 0i32;
     let mut o1 = None;
-    for k in from + 1..to {
+    for k in (from + 1)..to {
         match toks[k].kind {
             Tk::Open('{') if d == 0 => {
                 o1 = Some(k);
@@ -3645,7 +4051,7 @@ fn simple_if_else(toks: &[Token], from: usize, to: usize) -> Option<(usize, usiz
         }
     }
     let o1 = o1?;
-    let c1 = (o1 + 1..to).find(|&k| matches!(toks[k].kind, Tk::Close('}') | Tk::Open('{') | Tk::Semi))?;
+    let c1 = ((o1 + 1)..to).find(|&k| matches!(toks[k].kind, Tk::Close('}') | Tk::Open('{') | Tk::Semi))?;
     if toks[c1].kind != Tk::Close('}') || c1 == o1 + 1 {
         return None;
     }
@@ -3653,7 +4059,7 @@ fn simple_if_else(toks: &[Token], from: usize, to: usize) -> Option<(usize, usiz
         return None;
     }
     let o2 = c1 + 2;
-    let c2 = (o2 + 1..to).find(|&k| matches!(toks[k].kind, Tk::Close('}') | Tk::Open('{') | Tk::Semi))?;
+    let c2 = ((o2 + 1)..to).find(|&k| matches!(toks[k].kind, Tk::Close('}') | Tk::Open('{') | Tk::Semi))?;
     if toks[c2].kind != Tk::Close('}') || c2 == o2 + 1 || c2 != to - 1 {
         return None;
     }
@@ -3699,7 +4105,7 @@ fn format_slots(lit: &str) -> Vec<(usize, usize)> {
                 if d != 0 {
                     break;
                 }
-                let inner = &lit[i + 1..j];
+                let inner = &lit[(i + 1)..j];
                 if !inner.contains('"') && !inner.contains('\\') {
                     // The expression, and where it begins and ends.
                     let mut code = inner;
@@ -3717,7 +4123,7 @@ fn format_slots(lit: &str) -> Vec<(usize, usize)> {
                             }
                         }
                         code = match cut {
-                            Some(k) if inner[k + 1..].chars().all(|c| c.is_alphanumeric() || "#?.<>^+-$_".contains(c)) && is_expr(inner[..k].trim()) => &inner[..k],
+                            Some(k) if inner[(k + 1)..].chars().all(|c| c.is_alphanumeric() || "#?.<>^+-$_".contains(c)) && is_expr(inner[..k].trim()) => &inner[..k],
                             _ => "",
                         };
                     }

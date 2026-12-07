@@ -25,7 +25,7 @@ fn main$:
 
     // The last expression is the value; `return` is for leaving early.
     // `-3` is isolated: without the parens, `abs - 3` is a subtraction.
-    println! "{}" (abs (-3))
+    println! "{}" (abs -3)
 
 fn abs n: i32 -> i32:
     if n < 0:
@@ -48,9 +48,9 @@ it would be a second spelling of the same thing.
 to nothing.
 
 Calling juxtaposes: `add 1 2`. An argument that is not one atom is isolated:
-`(greeting$)`, `(abs (-3))`. That last one is the case to remember — without
-its parentheses, `abs -3` reads as a subtraction, because that is what it
-looks like.
+`(greeting$)`, `(add 1 2)`. A prefix written tight against its atom, with a
+space before it, is one argument: `abs -3` is `abs(-3)`, and `f &x`, `f *p`,
+`f !ok` the same. Spaced, the operator is binary: `abs - 3` subtracts.
 
 ## 6.2 Methods
 

@@ -13,7 +13,7 @@ fn main$:
     println! "{squares:?}"
 
     // Any pattern a `for` accepts, any iterable.
-    let pairs = vec! ("ada", 36) ("alan", 41)
+    let pairs = vec! ("ada", 36) ( "alan", 41 )
     let names: Vec<String> = (g~ (name <- to_uppercase$) for (name, _) in pairs) <- collect$
     println! "{names:?}"
 ```
@@ -36,7 +36,7 @@ fn main$:
     println! "{picked:?}"
 
     // A condition sees every name bound so far: `y > x` uses both.
-    let rising: Vec<(i32, i32)> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
+    let rising: Vec<( i32, i32 )> = (g~ (x, y) for x in 1..4 for y in 1..4 if y > x) <- collect$
     println! "{rising:?}"
 ```
 
@@ -54,7 +54,7 @@ Each `if` belongs to the `for` it follows. That is the one rule of the syntax, a
 ```rust harsh
 fn main$:
     // Three `for`s: every right triangle with sides under 30.
-    let triangles: Vec<(u32, u32, u32)> =
+    let triangles: Vec<( u32, u32, u32 )> =
         (g~ (a, b, c)
             for a in 1..30
             for b in a..30
@@ -173,7 +173,7 @@ fn main$:
 ## 15.6 Collecting: `list~`, `set~`, `dict~`
 
 ```rust harsh
-use std.collections.(HashMap, HashSet)
+use std.collections.( HashMap, HashSet )
 
 fn main$:
     // The shorthands collect: a Vec, a HashSet, a HashMap.

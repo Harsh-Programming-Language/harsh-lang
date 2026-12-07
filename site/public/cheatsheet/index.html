@@ -238,11 +238,11 @@ page is transpiled by <code>check.sh</code>, so none of it can fall behind the l
 </tr>
 <tr>
 <td>A non-atom argument</td>
-<td><code>let s = add (n * 2) (-1)</code></td>
+<td><code>let s = add (n * 2) -1</code></td>
 </tr>
 <tr>
 <td>A reference argument</td>
-<td><code>let n = count (&amp;w)</code></td>
+<td><code>let n = count &amp;w</code></td>
 </tr>
 <tr>
 <td>One argument after a constructor</td>
@@ -250,7 +250,15 @@ page is transpiled by <code>check.sh</code>, so none of it can fall behind the l
 </tr>
 <tr>
 <td>A range argument</td>
-<td><code>let s = total 0..n</code></td>
+<td><code>let s = total (0..n)</code></td>
+</tr>
+<tr>
+<td>A range bound that is a call</td>
+<td><code>let s = total (0..(half n))</code></td>
+</tr>
+<tr>
+<td>A range bound with an operator</td>
+<td><code>let r = 0..(n - 1)</code></td>
 </tr>
 <tr>
 <td>A call's tuple item</td>
@@ -320,15 +328,15 @@ in parentheses. <code>f$</code> calls with no arguments.</p>
 </tr>
 <tr>
 <td>Negative argument</td>
-<td><code>let a = abs_diff (-3) 4</code></td>
+<td><code>let a = abs_diff -3 4</code></td>
 </tr>
 <tr>
 <td>Reference argument</td>
-<td><code>let n = count_words (&amp;text)</code></td>
+<td><code>let n = count_words &amp;text</code></td>
 </tr>
 <tr>
 <td>Dereference argument</td>
-<td><code>let v = double (*p)</code></td>
+<td><code>let v = double *p</code></td>
 </tr>
 <tr>
 <td>Dereference then field</td>
@@ -342,8 +350,10 @@ in parentheses. <code>f$</code> calls with no arguments.</p>
 </table>
 <p>Tightest first: atoms (<code>f$</code>, <code>v[i]</code>, <code>( … )</code>), application <code>f a b</code>, the
 chain <code>&lt;-</code>, <code>?</code>, the prefix operators, Rust's operators in Rust's order, the
-pipes, assignment. Two traps: <code>f -1</code> is a subtraction, and <code>*p &lt;- x</code>
-dereferences the field <code>x</code>, not <code>p</code>.</p>
+pipes, assignment (the Book's 2.8). Spacing agrees with precedence: <code>f -1</code>
+is a call, <code>f - 1</code> a subtraction; a tight operator takes tight operands,
+<code>0..n-1</code>, never <code>0..n - 1</code>. And <code>*p &lt;- x</code> dereferences the field <code>x</code>, not
+<code>p</code>.</p>
 <h2 id="strings-and-characters">Strings and characters</h2>
 <table>
 <thead>
@@ -811,6 +821,10 @@ dereferences the field <code>x</code>, not <code>p</code>.</p>
 <td><code>let inc = |x| x + 1</code></td>
 </tr>
 <tr>
+<td>An operator section</td>
+<td><code>xs &lt;- map ||+ 1||</code> is <code>|x| x + 1</code>; <code>||10 -||</code> is <code>|x| 10 - x</code></td>
+</tr>
+<tr>
 <td>Annotated closure</td>
 <td><code>let add = |a: i32, b: i32| -&gt; i32: a + b</code></td>
 </tr>
@@ -829,6 +843,10 @@ dereferences the field <code>x</code>, not <code>p</code>.</p>
 <tr>
 <td>Pipe backward</td>
 <td><code>let r = inc &lt;| double &lt;| 5</code></td>
+</tr>
+<tr>
+<td>Composition</td>
+<td><code>let h = f &lt;&lt;| g</code> (f after g, <code>f ∘ g</code>), or <code>f • g</code> (Option + 8); <code>let h = g |&gt;&gt; f</code>, the same in the pipes' order</td>
 </tr>
 <tr>
 <td>Several values into one call</td>
@@ -1305,7 +1323,7 @@ with more than two fields goes one field per line:</p>
 <p>A thread whose body spans lines, inside a loop; the <code>()</code> after the body says
 the loop body is worth nothing:</p>
 <pre class="code harsh"><code><span class="k">fn</span> spawn_all<span class="defer">$</span><span class="p">:</span>
-    <span class="k">let</span> <span class="p">(</span>tx<span class="p">,</span> rx<span class="p">)</span> <span class="p">=</span> std<span class="p">.</span>sync<span class="p">.</span>mpsc<span class="p">.</span>channel<span class="defer">$</span>
+    <span class="k">let</span> <span class="p">(</span> tx<span class="p">,</span> rx <span class="p">)</span> <span class="p">=</span> std<span class="p">.</span>sync<span class="p">.</span>mpsc<span class="p">.</span>channel<span class="defer">$</span>
     <span class="k">for</span> id <span class="k">in</span> <span class="num">0..3</span><span class="p">:</span>
         <span class="k">let</span> tx <span class="p">=</span> tx <span class="op">&lt;-</span> clone<span class="defer">$</span>
         std<span class="p">.</span>thread<span class="p">.</span>spawn <span class="k">move</span> <span class="op">||</span><span class="p">:</span>
@@ -1520,10 +1538,24 @@ Rust. A macro's own language — an <code>rsx!</code> tree, <code>view!</code> m
 <li>An <code>if</code> with three branches or more goes on several lines.</li>
 <li>A literal inside a literal on one line is parenthesised:
   <code>Dog\ inner = (Animal\ name = n), good = true</code>.</li>
-<li>An inline <code>if c: a else: b</code> is left as written; too long, write a block
-  <code>if</code> with each value beneath its branch.</li>
+<li><code>else</code> stands under its <code>if</code>, always (<code>hrs check</code> refuses it elsewhere;
+  <code>hrs fmt</code> moves it). An inline <code>if c: a else: b</code> too long goes on two
+  lines, <code>else</code> under <code>if</code>; still too long, a block <code>if</code>.</li>
 <li>A <code>match</code> with more than two arms goes one arm per line.</li>
-<li>A call made long by a long argument goes vertical, one argument per line.</li>
+<li>A call made long by a long argument goes vertical, every argument beneath
+  it, one per line.</li>
+<li>Tuples and arrays have a space inside, <code>( 1, "a" )</code>, <code>[ 1, 2, 3 ]</code>; a long
+  one goes one item per line, the closer ending the last. A literal inside
+  one is isolated: <code>[ A, (P\ x = 1) ]</code>.</li>
+<li>A <code>(</code> stays with its argument, and a multi-line argument's <code>)</code> ends its
+  last line: <code>&lt;- map (|x|:</code> / body<code>)</code>.</li>
+<li>An empty body or literal is <code>\ ()</code>: <code>struct S\ ()</code>, <code>let e = S\ ()</code>.</li>
+<li>A value after <code>return</code> or <code>break</code> starts on their line; a bare <code>return</code>
+  returns nothing, so a deeper line after it is refused.</li>
+<li>Parentheses only group: <code>(a)</code> is <code>a</code>. A range is never an atom: a range
+  argument is isolated, <code>g (a..b)</code>; <code>(g a)..b</code> ranges from <code>g a</code>.</li>
+<li><code>&lt;-</code> is spaced on both sides, <code>x &lt;- y</code>, or tight on both, <code>x&lt;-y</code>.</li>
+<li><code>hrs fmt</code> keeps every parenthesis you write; add them where they help.</li>
 <li>No semicolons: a block that discards its last value ends with a line <code>()</code>.</li>
 </ul>
 <h2 id="naming">Naming</h2>

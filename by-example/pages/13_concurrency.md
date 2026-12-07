@@ -17,7 +17,7 @@ fn main$:
     println! "the thread counted {total}"
 
     // A channel carries values between threads.
-    let (tx, rx) = mpsc.channel$
+    let ( tx, rx ) = mpsc.channel$
     for id in 0..3:
         let tx = tx <- clone$
         // Bound to `_`: the block's last expression is its value, and here

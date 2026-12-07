@@ -163,8 +163,9 @@ fn f(n: i32, msg: String) -> (P, String) {
 }
 ";
     let harsh = convert(rust);
-    assert!(harsh.contains("((P\\ x = n), msg)"), "{harsh}");
+    // Spaces inside a tuple (the user's ruling, 2026-11-30).
+    assert!(harsh.contains("( (P\\ x = n), msg )"), "{harsh}");
     assert_eq!(transpile(&harsh).contains("P { x: n }"), false, "still a tuple");
     let back = transpile(&harsh);
-    assert!(back.contains(", msg)"), "{back}");
+    assert!(back.split_whitespace().collect::<String>().contains(",msg)"), "{back}");
 }

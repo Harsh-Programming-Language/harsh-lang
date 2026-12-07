@@ -1,4 +1,4 @@
-use maud.(html, Markup)
+use maud.( html, Markup )
 
 fn page (title: &str) (items: &[&str]) -> Markup:
     html! {
@@ -16,4 +16,4 @@ fn page (title: &str) (items: &[&str]) -> Markup:
     }
 
 fn main$:
-    println! "{}" (page "Fruit" (&["apple", "pear"]) <- into_string$)
+    println! "{}" (page "Fruit" (&[ "apple", "pear" ]) <- into_string$)

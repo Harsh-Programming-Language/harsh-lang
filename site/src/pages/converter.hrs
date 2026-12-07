@@ -1,8 +1,8 @@
 use dioxus.prelude.*
 
-use crate.components.( Editor, spans, tidy)
+use crate.components.( Editor, spans, tidy )
 use crate.samples.*
-use harsh_lang.driver.( convert_str, transpile_str)
+use harsh_lang.driver.( convert_str, transpile_str )
 
 /// The online converter, both ways (the user, 2026-09-27): Harsh to Rust
 /// with the transpiler, Rust to Harsh with the converter `hrs-from` uses
@@ -16,11 +16,13 @@ pub fn Converter$ -> Element:
     let to_rust = use_signal (|| true)
     let code: String = src <- read$ <- clone$
     let forward = to_rust$
-    let converted = if forward: transpile_str (&code) else: convert_str (&code)
-    let (out, ok) =
+    let converted =
+        if forward: transpile_str (&code)
+        else: convert_str (&code)
+    let ( out, ok ) =
         match converted\
-            Ok text => (text, true)
-            Err e => (e, false)
+            Ok text => ( text, true )
+            Err e => ( e, false )
     let rust_side = if forward: out <- clone$ else: code <- clone$
     let run =
         format!
@@ -29,8 +31,12 @@ pub fn Converter$ -> Element:
     // What the other direction starts from: the output, as its input.
     let for_rust = out <- clone$
     let for_harsh = out <- clone$
-    let (from, into) = if forward: ("Harsh", "Rust") else: ("Rust", "Harsh")
-    let (from_lang, into_lang) = if forward: ("harsh", "rust") else: ("rust", "harsh")
+    let ( from, into ) =
+        if forward: ( "Harsh", "Rust" )
+        else: ( "Rust", "Harsh" )
+    let ( from_lang, into_lang ) =
+        if forward: ( "harsh", "rust" )
+        else: ( "rust", "harsh" )
     rsx! {
         section { class: "page play",
             h1 { "Converter" }
@@ -100,13 +106,11 @@ pub fn Converter$ -> Element:
     }
 
 /// The samples the chips load: each in Harsh and in Rust.
-const EXAMPLES: &[(&str, &str, &str)] =
-    &[
-        ("Word count", HERO_HARSH, HERO_RUST),
-        ("Pipes", PIPES_HARSH, PIPES_RUST),
-        ("Comprehensions", COMPREHENSIONS_HARSH, COMPREHENSIONS_RUST),
-        ("Linear algebra", LINALG_HARSH, LINALG_RUST),
-    ]
+const EXAMPLES: &[( &str, &str, &str )] =
+    &[ ( "Word count", HERO_HARSH, HERO_RUST ),
+       ( "Pipes", PIPES_HARSH, PIPES_RUST ),
+       ( "Comprehensions", COMPREHENSIONS_HARSH, COMPREHENSIONS_RUST ),
+       ( "Linear algebra", LINALG_HARSH, LINALG_RUST ), ]
 
 /// A sample, in the language the input is in.
 fn sample (forward: bool) (harsh: &str) (rust: &str) -> String:
@@ -133,6 +137,7 @@ fn encode s: &str -> String:
     let mut out = String.new$
     for b in s <- bytes$:
         match b\
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out <- push (b as char)
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' =>
+                out <- push (b as char)
             _ => out <- push_str (&format! "%{:02X}" b)
     out

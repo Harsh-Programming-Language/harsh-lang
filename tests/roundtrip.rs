@@ -24,6 +24,81 @@ fn convert(rust: &str) -> String {
     harsh_lang::unbrace::convert(rust).expect("convert")
 }
 
+/// Is the comma at `i`, before a `)`, one that may mean something -- what
+/// makes `(x,)` a one-element tuple, never `(x)`? It is dropped only when it
+/// is certainly optional: its group holds another comma at its own depth,
+/// or the group is a call's -- a name, `)`, `]`, `!` or a turbofish's `>`
+/// before it (a keyword is no name: `return (x,)`). When unsure it is kept
+/// and compared: a false difference can be looked into, a false equality
+/// hides a fault (0.12.1, after ChatGPT's reviews: the round trip dropped
+/// every such comma, then mistook `(1,) > (0,)`'s `>` and the commas of
+/// `f::<i32, i32>()` inside a tuple).
+fn makes_a_tuple(out: &[String], i: usize) -> bool {
+    if out.get(i + 1).map(String::as_str) != Some(")") {
+        return false;
+    }
+    // The group's opener.
+    let mut d = 0i32;
+    let mut j = i;
+    loop {
+        if j == 0 {
+            return true;
+        }
+        j -= 1;
+        match out[j].as_str() {
+            ")" | "]" | "}" => d += 1,
+            "(" | "[" | "{" if d > 0 => d -= 1,
+            "(" => break,
+            "[" | "{" => return true,
+            _ => {}
+        }
+    }
+    // Another comma at the group's own depth, outside a turbofish's list.
+    let (mut d, mut angle) = (0i32, 0i32);
+    for k in (j + 1)..i {
+        match out[k].as_str() {
+            "(" | "[" | "{" => d += 1,
+            ")" | "]" | "}" => d -= 1,
+            "<" if k > 0 && out[k - 1] == "::" => angle += 1,
+            ">" if angle > 0 => angle -= 1,
+            ">>" if angle > 0 => angle = (angle - 2).max(0),
+            "," if d == 0 && angle == 0 => return false,
+            _ => {}
+        }
+    }
+    const KEYWORDS: &[&str] = &["let", "return", "in", "match", "if", "while", "for", "mut", "ref", "move", "else", "break", "yield", "as"];
+    let call = match j.checked_sub(1).map(|p| out[p].as_str()) {
+        None => false,
+        Some(p) if KEYWORDS.contains(&p) => false,
+        Some(">") | Some(">>") => closes_turbofish(out, j - 1),
+        Some(p) => p == ")" || p == "]" || p == "!" || p.chars().next().map_or(false, |c| c.is_alphanumeric() || c == '_'),
+    };
+    !call
+}
+
+/// Does the `>` (or `>>`) at `k` close a turbofish's list, `::<…>`? Its
+/// matching `<` follows a `::`; otherwise it is a comparison.
+fn closes_turbofish(out: &[String], k: usize) -> bool {
+    let mut d = if out[k] == ">>" { 2i32 } else { 1 };
+    let mut j = k;
+    while j > 0 {
+        j -= 1;
+        match out[j].as_str() {
+            ">" => d += 1,
+            ">>" => d += 2,
+            "<" => {
+                d -= 1;
+                if d == 0 {
+                    return j > 0 && out[j - 1] == "::";
+                }
+            }
+            ";" | "{" | "}" => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Token stream with whitespace, comments and optional trailing commas removed.
 fn norm_tokens(s: &str) -> Vec<String> {
     let mut out: Vec<String> = harsh_lang::lex::lex_rust(s)
@@ -61,7 +136,7 @@ fn norm_tokens(s: &str) -> Vec<String> {
             Some("}") | Some(")") | Some("]")
         );
         let after_block = i > 0 && out[i - 1] == "}";
-        if out[i] == "," && (before_closer || after_block) {
+        if out[i] == "," && (before_closer || after_block) && !makes_a_tuple(&out, i) {
             out.remove(i);
         } else {
             i += 1;
@@ -238,7 +313,7 @@ fn semicolons() {
     check(&[
         ("fn f$:\n    let a = 1\n    a\n", "let a = 1;"),
         ("pub const X: i32 = 1\nfn f$:\n    ()\n", "pub const X: i32 = 1;"),
-        ("fn f$:\n    let x = if c:\n        1\n    else:\n        2\n    x\n", "};"),
+        ("fn f$:\n    let x = if c:\n                1\n            else:\n                2\n    x\n", "};"),
         ("fn f$:\n    if let Some p = q:\n        g$\n    h$\n", "}\n    h()"),
     ]);
 }
@@ -643,12 +718,12 @@ fn application_binds_tighter_than_arrow() {
 fn closure_returning_functions() {
     check(&[
         ("fn m$:\n    let inc = add 1\n", "add(1)"),
-        ("fn m$:\n    let s = (add 10) 7\n", "(add(10))(7)"),
+        ("fn m$:\n    let s = (add 10) 7\n", "add(10)(7)"),
         // Both groupings are meaningful and apply the arguments in opposite
         // orders. `(3 |> sub) 100` is `sub(3)(100)`; `3 |> (sub 100)` is
         // `sub(100)(3)`.
-        ("fn m$:\n    let t = 3 |> (add 100)\n", "(add(100))(3)"),
-        ("fn m$:\n    let u = (3 |> add) 100\n", "(add(3))(100)"),
+        ("fn m$:\n    let t = 3 |> (add 100)\n", "add(100)(3)"),
+        ("fn m$:\n    let u = (3 |> add) 100\n", "add(3)(100)"),
     ]);
 }
 
@@ -725,7 +800,8 @@ fn a_harsh_macro_expands_into_harsh() {
     let got = transpile(
         "macro_rules~ first_of\n    ( $(($t:tt))* ) => do:\n        match ($($t)*)\\ (a, _) => a\n\nfn main$:\n    let f = first_of~ do:\n        (4, 0)\n",
     );
-    assert!(got.contains("match((4, 0))"), "{got}");
+    // The tuple stays; its redundant outer pair, which rustc flags, goes.
+    assert!(got.contains("match(4, 0)"), "{got}");
     // A bare call is a stream to the end of its line; juxtaposed atoms are
     // the arguments, as for any application.
     let got = transpile(
@@ -737,7 +813,7 @@ fn a_harsh_macro_expands_into_harsh() {
     // a closure parameter, a `for` binding, a `match` arm binding. Each of
     // these would otherwise capture the caller's expression, silently.
     for (src, want) in [
-        ("macro_rules~ m\n    (($e:expr)) => do:\n        (|x| $e) 5\n\nfn f$:\n    let x = 10\n    let n = m~ x + 1\n", "(| x__1 | x + 1)(5)"),
+        ("macro_rules~ m\n    (($e:expr)) => do:\n        (|x| $e) 5\n\nfn f$:\n    let x = 10\n    let n = m~ x + 1\n", "(|x__1| x + 1)(5)"),
         ("macro_rules~ m\n    (($e:expr)) => do:\n        for i in 0..3:\n            acc += $e\n\nfn f$:\n    let i = 100\n    m~ i\n", "for i__1 in 0 .. 3"),
         ("macro_rules~ m\n    (($e:expr)) => do:\n        match Some 1\\\n            Some v => $e\n            None => 0\n\nfn f$:\n    let v = 50\n    let n = m~ v * 2\n", "Some(v__1) => v * 2"),
     ] {
@@ -908,8 +984,12 @@ fn call_parens_follow_rust_spacing() {
         ("fn m$:\n    let a = format! \"{}\" 1\n", "format!(\"{}\", 1)"),
         ("fn m$:\n    let a = f (1) (2)\n", "f(1, 2)"),
         ("fn m$:\n    let a = v <- get (0) <- unwrap$\n", "v.get(0).unwrap()"),
-        ("fn m$:\n    if (a):\n        b\n", "if (a) {"),
-        ("fn m$:\n    return (a)\n", "return (a)"),
+        // The spacing after a keyword, shown on groups Rust needs: those it
+        // does not need are dropped (2026-11-29, rustc flagged them).
+        ("fn m$:\n    if (a || b):\n        b\n", "if (a || b) {"),
+        ("fn m$:\n    return (a + b)\n", "return (a + b)"),
+        ("fn m$:\n    if (a):\n        b\n", "if a {"),
+        ("fn m$:\n    return (a)\n", "return a"),
         ("fn g name: &str -> String:\n    x\n", "fn g(name: &str) -> String"),
         ("fn g (u: ()) (b: i32) -> i32:\n    b\n", "fn g(u: (), b: i32) -> i32"),
     ]);
@@ -1012,7 +1092,7 @@ fn dollar_applies_to_nothing() {
         ("fn m$:\n    let v = Vec.<i32>.new$\n", "Vec::<i32>::new()"),
         ("fn m$:\n    let n = s <- trim$ <- len$\n", "s.trim().len()"),
         ("fn m$:\n    let n = m!$\n", "m!()"),
-        ("fn m$:\n    let n = (add 10)$\n", "(add(10))()"),
+        ("fn m$:\n    let n = (add 10)$\n", "add(10)()"),
         // One atom: an argument, a head, a pipe side.
         ("fn m$:\n    let n = g f$ 5\n", "g(f(), 5)"),
         ("fn m$:\n    let n = f$ 5\n", "f()(5)"),
@@ -1208,7 +1288,7 @@ fn converter_macros() {
         "<p>{count}</p>",
         "<button on:click=@: move |_| set_count <- update (|n| *n += 1) :@>\"+\"</button>",
         "<Greeting name={@: \"World\" <- to_string$ :@} />",
-        "<input type=\"text\" prop:value=@: name <- get$ :@ on:input=@: move |ev| set_name (event_target_value (&ev)) :@ />",
+        "<input type=\"text\" prop:value=@: name <- get$ :@ on:input=@: move |ev| set_name (event_target_value &ev) :@ />",
     ] {
         assert!(harsh.contains(want), "\n  expected: {want:?}\n  got:\n{harsh}");
     }
@@ -1360,7 +1440,7 @@ fn converter_leptos_shapes() {
         "<- then (||:\n            view! { <li>{extra}</li> }\n    )\n",
         "    let b = (\n        if c:\n            vec! 1\n        else:\n            y <- clone$\n    ) <- into_iter$ <- count$\n",
         "    do:\n        let z = 1\n        f z\n        ()\n",
-        "    leptos_routes (&opts) routes (do:\n        let o = o <- clone$\n        move || shell (o <- clone$)\n    )\n",
+        "    leptos_routes &opts routes (do:\n        let o = o <- clone$\n        move || shell (o <- clone$)\n    )\n",
     ] {
         assert!(harsh.contains(want), "\n  expected: {want:?}\n  got:\n{harsh}");
     }
@@ -1498,12 +1578,12 @@ fn a_harsh_macros_stream_is_bounded_by_indentation_and_by_its_group() {
 
     // Isolation: the `)` of a group the call was written *inside* ends the
     // stream, on one line and across lines...
-    assert!(t("    let t = ((lst~ 4), 0)\n").contains("(([4]), 0)"), "the `, 0` is the tuple's");
+    assert!(t("    let t = ((lst~ 4), 0)\n").contains("([4], 0)"), "the `, 0` is the tuple's");
     assert!(t("    let v =\n        (lst~ 1 2\n            3 4)\n").contains("[1, 2, 3, 4]"));
     // ...and sooner than the indentation would: `<- len$` sits on a deeper
     // line, but the `)` came first, so it chains on the *result*.
-    assert!(t("    let n =\n        (lst~ 1 2\n            3 4) <- len$\n").contains("([1, 2, 3, 4]).len()"));
-    assert!(t("    let n = (lst~ 1 2) <- len$\n").contains("([1, 2]).len()"));
+    assert!(t("    let n =\n        (lst~ 1 2\n            3 4) <- len$\n").contains("[1, 2, 3, 4].len()"));
+    assert!(t("    let n = (lst~ 1 2) <- len$\n").contains("[1, 2].len()"));
     // A bracket opened inside the stream is matched inside it, across lines.
     assert!(t("    let v = lst~ (1,\n        2) 3\n").contains("[(1, 2), 3]"));
 
@@ -1647,7 +1727,8 @@ fn the_prelude_comprehension_and_its_shorthands() {
     let flat = |src: &str| -> String { transpile(src).split_whitespace().collect() };
     // Available with no definition and no `use`.
     let one = flat("fn main$:\n    let v: Vec<i32> = (g~ x * 2 for x in 0..5 if x > 1 if x < 4) <- collect$\n");
-    assert!(one.contains("(0..5).into_iter().flat_map(move|x|((true&&(x>1)&&(x<4)).then(||x*2)))"), "{one}");
+    // A closure body's redundant parens go (2026-11-29: rustc flagged them).
+    assert!(one.contains("(0..5).into_iter().flat_map(move|x|(true&&(x>1)&&(x<4)).then(||x*2))"), "{one}");
     // Two levels: the outer is flattened, the inner is not.
     let two = flat("fn main$:\n    let v: Vec<i32> = (g~ x + y for x in 0..3 for y in 0..3 if y > x) <- collect$\n");
     assert!(two.contains(".flatten()"), "{two}");
@@ -1893,10 +1974,10 @@ fn a_dotted_operator_is_a_pair_of_operators_round_a_dot() {
     assert!(out.contains("use std::collections::*;"), "a `use` glob is not an operator:\n{out}");
     assert!(out.contains("let c = &a * hrs_std::DOT * &b;"), "{out}");
     assert!(out.contains("let d = &a + &a * hrs_std::DOT *&b / hrs_std::DOT / 2.0 - hrs_std::DOT - x;"), "{out}");
-    assert!(out.contains("let e = (g(a)) + hrs_std::DOT + h() * hrs_std::DOT * 3;"), "{out}");
+    assert!(out.contains("let e = g(a) + hrs_std::DOT + h() * hrs_std::DOT * 3;"), "{out}");
     // A path, a range and a float are still what they were.
-    let out = transpile("fn f$:\n    let r = a.b * 1.0 - c..d\n");
-    assert!(out.contains("let r = a::b * 1.0 - c..d;"), "{out}");
+    let out = transpile("fn f$:\n    let r = (a.b * 1.0 - c)..d\n");
+    assert!(out.contains("let r = (a::b * 1.0 - c)..d;"), "{out}");
 }
 
 /// `f<>` -- apply to each (the user's mark, 2026-09-21): a macro head, and the
@@ -2512,8 +2593,12 @@ fn converter_keeps_an_empty_record_variant() {
 #[test]
 fn converter_keeps_an_empty_struct_on_its_own_line() {
     let (harsh, back) = there_and_back("struct Empty {}\nfn f() -> u8 {\n    let e = Empty {};\n    3\n}\n");
-    assert!(harsh.starts_with("struct Empty { }\nfn f$ -> u8:\n"), "{harsh}");
-    assert!(back.contains("fn f() -> u8 {") && back.contains("let e = Empty { };"), "{back}");
+    // An empty item body is `\ ()` (the user's ruling, 2026-11-29).
+    assert!(harsh.starts_with("struct Empty\\ ()\nfn f$ -> u8:\n"), "{harsh}");
+    // So is an empty literal, `Empty\ ()` (2026-11-30), which reads back as
+    // `Empty {}`.
+    assert!(harsh.contains("let e = Empty\\ ()\n"), "{harsh}");
+    assert!(back.contains("fn f() -> u8 {") && back.contains("let e = Empty {}"), "{back}");
 }
 
 /// Two shapes recorded as converter gaps that convert and read back today:
@@ -2578,7 +2663,10 @@ fn a_literal_inside_a_literal_is_parenthesised() {
     // Patterns and arrays are not nested literals.
     let r = t("    let P\\ x, y = P\\ x = 6, y = 7\n");
     assert!(r.is_ok(), "{:?}", r.err());
-    assert!(t("    let v = [\n        A\\ n = 1, g = true,\n        A\\ n = 2, g = false,\n    ]\n").is_ok());
+    // In an array, unisolated, is refused from 0.11.0 (the user's ruling,
+    // 2026-11-30): the bracket's commas and the literal's are two kinds.
+    assert!(t("    let v = [\n        A\\ n = 1, g = true,\n        A\\ n = 2, g = false,\n    ]\n").is_err());
+    assert!(t("    let v =\n        [ (A\\ n = 1, g = true),\n          (A\\ n = 2, g = false) ]\n").is_ok());
 }
 
 /// The converter isolates a one-line literal inside a one-line literal.
@@ -2754,9 +2842,12 @@ fn the_turbofish_is_written_with_a_dot() {
     }
     // Rust's `<` is Harsh's `<`, mapped as written: nothing is inserted and
     // nothing refused -- rustc decides (the user's rule, 2026-10-04).
+    // Since 2026-12-03 a tight `<` is judged like any operator, so a call
+    // beside it is refused: `"4" <- parse<i32>$` reads `("4".parse) < i32`.
     for old in ["let a = Vec<u32>.new$", "let b = std.mem.size_of<u32>$", "let d = \"4\" <- parse<i32>$"] {
-        let rust = t(old).unwrap();
-        assert!(!rust.contains("::<"), "{old}: {rust}");
+        if let Ok(rust) = t(old) {
+            assert!(!rust.contains("::<"), "{old}: {rust}");
+        }
     }
     for fine in ["let v: Vec<u32> = Vec.new$", "let ok = e < v <- len$ && (k > 2)", "let b = x < y && y > (z)"] {
         assert!(t(fine).is_ok(), "{fine}");
@@ -2791,23 +2882,31 @@ fn a_block_after_a_name_is_refused() {
     }
 }
 
-/// `<-` has a space on each side (the user, 2026-10-04). Written tight it is
-/// a comparison with a negative misspelt -- and in this program `t<-below`
-/// compiled silently as the field `t.below`, a `bool` like the comparison,
-/// printing `false` where `t < -below` is `true`. Refused in every tight
-/// form; `x < -1` and a vertical chain pass.
+/// `<-` is Rust's `.`, always (the user's ruling, 2026-12-02, replacing
+/// 2026-10-04's "a space on each side"): tight on both sides or spaced on
+/// both; lopsided is refused. `x<-y` is the field `x.y` -- the comparison is
+/// `x < -y` or `x< -y`, as Rust requires. A tight `<-` after a call
+/// contradicts precedence and is refused.
 #[test]
-fn arrow_has_a_space_on_each_side() {
+fn arrow_is_tight_or_spaced_on_both_sides() {
     let t = |body: &str| harsh_lang::driver::transpile_str(&format!("fn main$:\n    let x = 3\n    let p = 1\n    {body}\n"));
-    for tight in ["let b = p<-y", "let b = p <-y", "let b = p<- y", "let d = x<-1", "let c = p <- len$<-to_string$"] {
-        let e = t(tight).unwrap_err().to_string();
-        assert!(e.contains("a space on each side") && e.contains("`value < -x`"), "{tight}: {e}");
+    for lopsided in ["let b = p <-y", "let b = p<- y"] {
+        let e = t(lopsided).unwrap_err().to_string();
+        assert!(e.contains("tight on both sides") && e.contains("`value < -x`"), "{lopsided}: {e}");
     }
-    for fine in ["let a = p <- x", "let c = x < -1", "let n =\n        p <- iter$\n          <- count$"] {
+    let e = t("let c = p <- len$<-to_string$").unwrap_err().to_string();
+    assert!(e.contains("contradicts precedence"), "{e}");
+    let e = t("let d = x<-1").unwrap_err().to_string();
+    assert!(e.contains("by its name") && e.contains("`x < -3`"), "{e}");
+    for fine in ["let a = p <- x", "let b = p<-y", "let c = x < -1", "let c = (f p)<-len$", "let n =\n        p <- iter$\n          <- count$"] {
         assert!(t(fine).is_ok(), "{fine}: {:?}", t(fine).err());
     }
-    let silent = "#[derive Clone Copy PartialEq PartialOrd]\nstruct Temp\n    deg: i32\n    below: bool\n\nfn main$:\n    let t = Temp\\ deg = -10, below = false\n    let below = Temp\\ deg = 5, below = true\n    let wrote = t<-below\n";
-    assert!(harsh_lang::driver::transpile_str(silent).is_err());
+    let out = t("let b = p<-y").unwrap();
+    assert!(out.contains("let b = p.y;"), "{out}");
+    // `x< -1` is spaced on one side, as every operator is refused to be
+    // (2026-12-03).
+    let e = t("let c = x< -1").unwrap_err().to_string();
+    assert!(e.contains("tight on both sides or spaced on both"), "{e}");
 }
 
 /// `<-` reaches into a value, so a name follows it -- a field or a method
@@ -2874,4 +2973,177 @@ fn the_converter_writes_attribute_arguments_bare() {
     }
     assert!(!h.contains("#[route (\"/\")]"), "{h}");
     assert_eq!(norm_tokens(&transpile(&h)), norm_tokens(rust), "{h}");
+}
+
+/// The comparison keeps what a comma means: `(x,)` is a one-element tuple,
+/// `(x)` is `x`; a call's trailing comma means nothing (0.12.1).
+#[test]
+fn a_tuples_comma_is_compared() {
+    assert_ne!(norm_tokens("let t = (x,);"), norm_tokens("let t = (x);"));
+    assert_ne!(norm_tokens("return (x,);"), norm_tokens("return (x);"));
+    assert_eq!(norm_tokens("f(a,);"), norm_tokens("f(a);"));
+    assert_eq!(norm_tokens("let t = (a, b,);"), norm_tokens("let t = (a, b);"));
+    assert_eq!(norm_tokens("let v = vec![a,];"), norm_tokens("let v = vec![a];"));
+    // ChatGPT's second review: a comparison's `>` is no call, and a
+    // turbofish's commas are not the tuple's.
+    assert_ne!(norm_tokens("let c = (1,) > (0,);"), norm_tokens("let c = (1,) > (0);"));
+    assert_ne!(norm_tokens("let t = (f::<i32, i32>(),);"), norm_tokens("let t = (f::<i32, i32>());"));
+    assert_eq!(norm_tokens("f::<i32>(a,);"), norm_tokens("f::<i32>(a);"));
+    assert_eq!(norm_tokens("let t = (f::<i32, i32>(), b,);"), norm_tokens("let t = (f::<i32, i32>(), b);"));
+}
+
+/// A raw string spanning lines, with quotes and `//` inside, before a block
+/// in a call: the converter's scan for a continued string read the inner `"`
+/// as an end and `//` as a comment, and put the block's body back at the
+/// line's own level, which does not transpile (the website's playground
+/// page, found 2026-12-06; in 0.13.0 too).
+#[test]
+fn a_raw_string_with_quotes_before_a_block_in_a_call() {
+    for raw in ["r#\"\n    fetch(\"https://x\", {\n\"#", "r#\"\n    \"a//b\"\n\"#", "r##\"\n    \"#a//b\"\n\"##", "br#\"\n    \"a//b\"\n\"#"] {
+        let rust = format!("const E: &[u8] = {raw};\n\nfn r() {{\n    let _ = spawn(async move {{\n        go(1);\n        go(2)\n    }});\n}}\n");
+        let h = convert(&rust);
+        let out = harsh_lang::driver::transpile_str(&h).unwrap_or_else(|e| panic!("{e}\n{h}"));
+        assert_eq!(norm_tokens(&out), norm_tokens(&rust), "{h}");
+    }
+    // The string opening more than 60 lines above: the scan looked only at
+    // the last 60, and started inside it.
+    let long = format!("r#\"\n{}\"#", "    f(\"a\", {\n".repeat(70));
+    let rust = format!("const E: &str = {long};\n\nfn r() {{\n    let _ = spawn(async move {{\n        go(1);\n        go(2)\n    }});\n}}\n");
+    let h = convert(&rust);
+    let out = harsh_lang::driver::transpile_str(&h).unwrap_or_else(|e| panic!("{e}\n{h}"));
+    assert_eq!(norm_tokens(&out), norm_tokens(&rust), "{h}");
+}
+
+/// Exercise the converter with rustc and compare the observable answer. All
+/// three fixtures used to return success from both Harsh commands.
+fn run_converted_rust(name: &str, rust: &str, expected: &str) {
+    use std::process::Command;
+    let dir = std::env::temp_dir().join(format!("hrs-convert-{}-{name}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let harsh = harsh_lang::driver::convert_str(rust).expect("Rust to Harsh");
+    for (stage, source) in [("original", rust.to_owned()), ("returned", transpile(&harsh))] {
+        let file = dir.join("main.rs");
+        let exe = dir.join(format!("{stage}{}", std::env::consts::EXE_SUFFIX));
+        fs::write(&file, &source).unwrap();
+        let build = Command::new("rustc").args(["--edition=2021", "--crate-name", "example"])
+            .arg(&file).arg("-o").arg(&exe).output().unwrap();
+        assert!(build.status.success(), "{stage}: {}\n{harsh}\n{source}", String::from_utf8_lossy(&build.stderr));
+        let run = Command::new(exe).output().unwrap();
+        assert!(run.status.success(), "{stage}: {}", String::from_utf8_lossy(&run.stderr));
+        assert_eq!(String::from_utf8(run.stdout).unwrap().trim(), expected, "{stage}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn converted_parenthesized_macro_keeps_struct_arguments_separate() {
+    let rust = r#"struct Point { n: i32 }
+fn main() {
+    let points = vec!(Point {
+        n: 3,
+    }, Point {
+        n: 7,
+    });
+    println!("{} {}", points[0].n, points[1].n);
+}"#;
+    run_converted_rust("macro_structs", rust, "3 7");
+    // A literal nested in the second argument still needs its own group.
+    let expression = r#"#[derive(Debug)]
+struct Point { x: i32, y: i32 }
+impl std::ops::Add for Point {
+    type Output = Point;
+    fn add(self, rhs: Point) -> Point {
+        Point { x: self.x + rhs.x, y: self.y + rhs.y }
+    }
+}
+fn main() {
+    println!("{:?}", (Point {
+        x: 1,
+        y: 0,
+    }) + Point {
+        x: 2,
+        y: 3,
+    });
+}"#;
+    run_converted_rust("macro_expression", expression, "Point { x: 3, y: 3 }");
+}
+
+#[test]
+fn converted_callable_bounds_preserve_parameters() {
+    let rust = r#"fn invoke<F>(f: F) where F: FnOnce() + Send {
+    f()
+}
+fn twice<F>(f: F, n: i32) where F: Fn(i32) -> i32 {
+    println!("{}", f(f(n)));
+}
+fn main() {
+    invoke(|| twice(|n| n + 2, 3));
+}"#;
+    run_converted_rust("callable_bounds", rust, "7");
+}
+
+#[test]
+fn converted_abi_function_pointer_keeps_both_parameters() {
+    let rust = r#"extern "C" fn sub(a: i32, b: i32) -> i32 { a - b }
+fn call(f: extern "C" fn(i32, i32) -> i32) -> i32 { f(9, 4) }
+fn main() { println!("{}", call(sub)); }"#;
+    run_converted_rust("abi_pointer", rust, "5");
+}
+
+/// A Rust macro can see a trailing comma (ChatGPT's review of 1.0.0-rc.2):
+/// `stringify!(north,)` is "north,", and a macro may choose its rule by the
+/// comma. The juxtaposed Harsh, `stringify! north`, lost it, and both
+/// programs still compiled. A macro not known to ignore the comma keeps
+/// Harsh's brace form, `stringify! {north,}`.
+#[test]
+fn converted_macro_keeps_a_trailing_comma_it_can_see() {
+    run_converted_rust("stringify_comma", "fn main() {\n    let label = stringify!(north,);\n    println!(\"{}\", label);\n}\n", "north,");
+    run_converted_rust("macro_arm_comma", "macro_rules! shape {\n    ($($x:expr),+ ,) => { 2 };\n    ($($x:expr),+) => { 1 };\n}\n\nfn main() {\n    println!(\"{}\", shape!(1, 2,));\n}\n", "2");
+    // A macro's name does not say which macro it is (ChatGPT's review of
+    // 1.0.0-rc.3): a local `vec!` counted the comma, and rc.3's list of
+    // standard names dropped it, so the program printed 1, not 2. Every
+    // trailing comma keeps the brace form; without one, the form is compact.
+    let shadow = "macro_rules! vec {\n    ($a:expr, $b:expr,) => { 2 };\n    ($a:expr, $b:expr) => { 1 };\n}\n\nfn main() {\n    std::println!(\"{}\", vec!(1, 2,));\n}\n";
+    run_converted_rust("shadowed_vec_comma", shadow, "2");
+    run_converted_rust("shadowed_vec_bare", &shadow.replace("vec!(1, 2,)", "vec!(1, 2)"), "1");
+    let h = harsh_lang::driver::convert_str("fn main() {\n    let v = vec![\n        1,\n        2,\n    ];\n    let w = vec![3, 4];\n    println!(\"{:?} {:?}\", v, w);\n}\n").unwrap();
+    assert!(h.contains("vec! {") && h.contains("vec! 3 4"), "{h}");
+}
+
+/// The other direction (the user's rule, 7 December): Harsh's `vec! 1 2 3`
+/// is written without a trailing comma, and comes back as written; a brace
+/// stream written in Harsh keeps its punctuation through a second round
+/// trip, comma included.
+#[test]
+fn harsh_macro_forms_survive_the_round_trip() {
+    let compact = "fn main$:\n    let v = vec! 1 2 3\n    println! \"{:?}\" v\n";
+    let rust = transpile(compact);
+    assert!(rust.contains("vec!(1, 2, 3)"), "{rust}");
+    let back = harsh_lang::driver::convert_str(&rust).unwrap();
+    assert!(back.contains("vec! 1 2 3"), "{back}");
+    let braced = "macro_rules! vec {\n    ($a:expr, $b:expr,) => { 2 };\n    ($a:expr, $b:expr) => { 1 };\n}\nfn main$:\n    std.println! \"{}\" (vec! { 1, 2, })\n";
+    let tight = |s: &str| s.split_whitespace().collect::<String>();
+    let once = transpile(braced);
+    assert!(tight(&once).contains("vec!{1,2,}"), "{once}");
+    let twice = transpile(&harsh_lang::driver::convert_str(&once).unwrap());
+    assert!(tight(&twice).contains("vec!{1,2,}"), "{twice}");
+}
+
+/// The Playground folds `hrs_std` into the one file it sends
+/// (`driver::single_file`), rewriting `hrs_std::` paths to the module it
+/// becomes. It rewrote text: `println! "hrs_std::Matrix"` printed
+/// `crate::hrs_std::Matrix` (ChatGPT's review of 1.0.0-rc.2). Only paths are
+/// rewritten; strings, raw strings, characters and comments stay as written.
+#[test]
+fn single_file_rewrites_paths_not_text() {
+    let src = "fn main$:\n    let v = v~ [1.0, 2.0]\n    // hrs_std::Matrix in a comment\n    println! \"hrs_std::Matrix\"\n    println! \"{}\" r#\"hrs_std::Vector \"quoted\"\"#\n    println! \"{}\" '\\''\n    println! \"{}\" v\n";
+    let rust = harsh_lang::driver::transpile_str(src).unwrap();
+    let one = harsh_lang::driver::single_file(&rust);
+    assert!(one.contains("\"hrs_std::Matrix\""), "{one}");
+    assert!(one.contains("r#\"hrs_std::Vector \"quoted\"\"#"), "{one}");
+    assert!(one.contains("// hrs_std::Matrix in a comment"), "{one}");
+    assert!(!one.contains("crate::hrs_std::Matrix\""), "{one}");
+    // The real path is still rewritten: the vector's type lives in the file.
+    let code: String = one.lines().filter(|l| l.contains("let v")).collect();
+    assert!(code.contains("crate::hrs_std::") || code.contains("crate::"), "{code}");
 }

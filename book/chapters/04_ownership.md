@@ -181,13 +181,13 @@ yours hello
 This is correct and it is also tedious. A function that only wants to *look* at a `String` — measure it, say — has to give it back or the caller loses it, and giving it back means returning it alongside the real answer:
 
 ```rust harsh
-fn calculate_length s: String -> (String, usize):
+fn calculate_length s: String -> ( String, usize ):
     let length = s <- len$
-    (s, length)                   // hand the String back along with the answer
+    ( s, length )                   // hand the String back along with the answer
 
 fn main$:
     let s1 = String.from "hello"
-    let (s2, len) = calculate_length s1
+    let ( s2, len ) = calculate_length s1
     println! "the length of '{}' is {}" s2 len
 ```
 
@@ -402,7 +402,7 @@ A **slice** is a reference to a contiguous part of a collection rather than the 
 fn first_word s: &String -> usize:
     let bytes = s <- as_bytes$
 
-    for (i, &item) in bytes <- iter$ <- enumerate$:
+    for ( i, &item ) in bytes <- iter$ <- enumerate$:
         if item == b' ':
             return i
 
@@ -450,7 +450,7 @@ Now `first_word` can return the word itself, tied to the string it came from:
 fn first_word s: &str -> &str:
     let bytes = s <- as_bytes$
 
-    for (i, &item) in bytes <- iter$ <- enumerate$:
+    for ( i, &item ) in bytes <- iter$ <- enumerate$:
         if item == b' ':
             return &s[0..i]
 
@@ -480,7 +480,7 @@ And now the bug from the start of the section is caught, by the borrowing rule w
 fn first_word s: &str -> &str:
     let bytes = s <- as_bytes$
 
-    for (i, &item) in bytes <- iter$ <- enumerate$:
+    for ( i, &item ) in bytes <- iter$ <- enumerate$:
         if item == b' ':
             return &s[0..i]
 
@@ -513,7 +513,7 @@ Slices are not only for strings. Part of an array is `&[i32]`, a slice of intege
 
 ```rust harsh
 fn main$:
-    let a = [1, 2, 3, 4, 5]
+    let a = [ 1, 2, 3, 4, 5 ]
     let middle: &[i32] = &a[1..4]
     println! "{:?}" middle
     println! "{}" (middle <- len$)

@@ -590,7 +590,7 @@ use leptos.prelude.*
 
 #[component]
 fn Counter initial: i32 -> impl IntoView:
-    let (count, set_count) = signal initial
+    let ( count, set_count ) = signal initial
     let double = move || count <- get$ * 2
     view! {
         <button
@@ -749,7 +749,7 @@ fn main() {
 *maud 0.27.* Splices. Rust goes in a paren group among the text, `(items.len())`, as an attribute's value, `href=(…)` -- the parens are Maud's, the hole inside them -- and after Maud's `@for … in` and `@if`.
 
 ```rust harsh
-use maud.(html, Markup)
+use maud.( html, Markup )
 
 fn page (title: &str) (items: &[&str]) -> Markup:
     html! {
@@ -767,7 +767,7 @@ fn page (title: &str) (items: &[&str]) -> Markup:
     }
 
 fn main$:
-    println! "{}" (page "Fruit" (&["apple", "pear"]) <- into_string$)
+    println! "{}" (page "Fruit" (&[ "apple", "pear" ]) <- into_string$)
 ```
 
 ```rust
@@ -837,15 +837,16 @@ fn main() {
 
 ```rust harsh
 use tokio.sync.mpsc
-use tokio.time.(sleep, Duration)
+use tokio.time.( sleep, Duration )
 
 #[tokio.main]
 async fn main$:
-    let (tx, mut rx) = mpsc.channel.<u32> 4
+    let ( tx, mut rx ) = mpsc.channel.<u32> 4
     tokio.spawn (async move:
-        tx <- send 7 <- await <- unwrap$
-        ()
-    )
+                     tx <- send 7
+                        <- await
+                        <- unwrap$
+                     ())
     let got = tokio.select! {
         @: Some v :@ = @: rx <- recv$ :@ => @: v * 2 :@,
         _ = @: sleep (Duration.from_secs 1) :@ => @: do:
@@ -990,7 +991,7 @@ fn main() {
 *tracing 0.1.* Not a DSL in braces: the stream is a list -- fields, a message, its arguments -- so it is juxtaposed like any call, each field isolated: `(user = %user)`, `(?items)`, `(target: "app")`.
 
 ```rust harsh
-use tracing.(debug, info)
+use tracing.( debug, info )
 
 fn main$:
     tracing_subscriber.fmt$

@@ -120,7 +120,7 @@ fn main$:
 ```text
 $ cargo run
 
-thread 'main' (17253) panicked at src/main.hrs:13:
+thread 'main' (8990) panicked at src/main.hrs:13:
 not enough arguments
 ```
 

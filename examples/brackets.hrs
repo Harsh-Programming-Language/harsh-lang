@@ -6,7 +6,7 @@
 fn compute (a: i32) (b: i32) -> i32:
     a + b
 
-fn show t: (i32, i32) -> i32:
+fn show t: ( i32, i32 ) -> i32:
     t.0 + t.1
 
 fn main$:
@@ -16,10 +16,8 @@ fn main$:
     // the callee, its body one unit past the closure, `)` under the callee.
     let d: Vec<i32> =
         v <- iter$
-          <- map (
-                 |x|:
-                     x * 10
-             )
+          <- map (|x|:
+                      x * 10)
           <- collect$
 
     // The accepted compact form: construct on the `(` line, one-line body,
@@ -32,15 +30,11 @@ fn main$:
 
     // A bare `(` or `[` anchors on itself. Inside, Rust's commas.
     let t =
-        (
-            1,
-            2
-        )
+        ( 1,
+          2 )
     let xs =
-        [
-            1,
-            2
-        ]
+        [ 1,
+          2 ]
 
     // A call with several arguments breaks by juxtaposition: one argument
     // per continuation line, no closer. A macro's are the same.
@@ -55,18 +49,12 @@ fn main$:
 
     // The wider accepted forms: the anchor mid-line.
     let u =
-        compute (1 + 1) (
-            2
-        )
+        compute (1 + 1) (2)
     let zs =
-        [
-            5,
-            6
-        ]
+        [ 5,
+          6 ]
     let w =
-        show (
-            (7, 8)
-        )
+        show (( 7, 8 ))
 
     println!
         "{:?} {:?} {:?} {:?} {:?} {} {} {:?} {}"

@@ -546,6 +546,23 @@ impl<'a> Lexer<'a> {
             self.push(Tk::LArrow, lo);
             return Ok(());
         }
+        // Composition (the user, 2026-12-04): `f <<| g` is `f ∘ g`, `g |>> f`
+        // the same function in pipeline order, `∘` itself where it can be
+        // typed. Before `<<` and `|>`, so each is one token.
+        if self.mode == Mode::Harsh
+            && ((c == '<' && c1 == Some('<') && c2 == Some('|')) || (c == '|' && c1 == Some('>') && c2 == Some('>')))
+        {
+            self.i += 3;
+            self.push(Tk::Punct, lo);
+            return Ok(());
+        }
+        // `•` (U+2022, Option-8 on a Mac) is the typed form of `∘`, and `∘`
+        // the form a ligature font may draw (the user, 2026-12-04).
+        if self.mode == Mode::Harsh && (c == '∘' || c == '•') {
+            self.i += 1;
+            self.push(Tk::Punct, lo);
+            return Ok(());
+        }
         if self.mode == Mode::Harsh && c == '<' && c1 == Some('|') {
             self.i += 2;
             self.push(Tk::PipeBack, lo);
@@ -640,6 +657,14 @@ impl<'a> Lexer<'a> {
             '(' | '[' | '{' => Tk::Open(c),
             ')' | ']' | '}' => Tk::Close(c),
             '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '!' | '?' | '@' | '$' | '~' => Tk::Punct,
+            // It looks like the ring operator and is one key on a Mac; the
+            // user chose `∘` alone (2026-12-04), so say which is meant.
+            '°' if self.mode == Mode::Harsh => {
+                return Err(LexError {
+                    msg: "`°` is the degree sign; composition is `∘` (U+2218, the ring operator) or `<<|`".to_string(),
+                    span: Span::new(lo, self.off()),
+                })
+            }
             _ => {
                 return Err(LexError {
                     msg: format!("unexpected character `{}`", c),

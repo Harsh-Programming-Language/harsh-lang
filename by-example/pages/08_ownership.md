@@ -115,7 +115,7 @@ argument is isolated — `length (&greeting)`, `shout (&mut greeting)`.
 // A slice borrows a run of something rather than the whole of it.
 fn first_word (s: &str) -> &str:
     let bytes = s <- as_bytes$
-    for (i, &b) in bytes <- iter$ <- enumerate$:
+    for ( i, &b ) in bytes <- iter$ <- enumerate$:
         if b == b' ':
             return &s[0..i]
     s
@@ -124,7 +124,7 @@ fn main$:
     let sentence = String.from "hello wide world"
     println! "{}" (first_word (&sentence))
 
-    let numbers = [1, 2, 3, 4, 5]
+    let numbers = [ 1, 2, 3, 4, 5 ]
     let middle = &numbers[1..4]
     println! "{:?} {}" middle (middle <- len$)
 ```

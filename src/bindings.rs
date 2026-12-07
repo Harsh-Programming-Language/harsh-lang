@@ -88,7 +88,7 @@ pub fn file_names(toks: &[Token]) -> HashSet<String> {
         }
         // An enum's variants: the names one level inside its braces.
         if t.text == "enum" {
-            if let Some(o) = (i + 1..sig.len()).find(|&k| sig[k].kind == Tk::Open('{')) {
+            if let Some(o) = ((i + 1)..sig.len()).find(|&k| sig[k].kind == Tk::Open('{')) {
                 let (mut d, mut expect, mut k) = (0i32, true, o);
                 while k < sig.len() {
                     match sig[k].kind {
@@ -113,7 +113,7 @@ pub fn file_names(toks: &[Token]) -> HashSet<String> {
         // `use a::b::{c, d as e, f::*}`: `c`, `e` (a glob brings nothing
         // nameable); `a::b::{self}` names `b`.
         if t.text == "use" {
-            let end = (i + 1..sig.len()).find(|&k| sig[k].kind == Tk::Semi).unwrap_or(sig.len());
+            let end = ((i + 1)..sig.len()).find(|&k| sig[k].kind == Tk::Semi).unwrap_or(sig.len());
             let mut k = i + 1;
             while k < end {
                 let n = sig[k];
@@ -130,7 +130,7 @@ pub fn file_names(toks: &[Token]) -> HashSet<String> {
                         }
                         if n.text == "self" {
                             // `b::{self}`: the module before the group.
-                            if let Some(m) = (i + 1..k).rev().find(|&j| sig[j].kind == Tk::Ident && sig[j].text != "self") {
+                            if let Some(m) = ((i + 1)..k).rev().find(|&j| sig[j].kind == Tk::Ident && sig[j].text != "self") {
                                 set.insert(sig[m].text.clone());
                             }
                         } else {
@@ -352,7 +352,7 @@ fn closure_params<'a>(span: &[&'a Token], k: usize) -> Option<(Vec<&'a Token>, u
 /// `let:item`, a `for PAT in` (or Maud's `@for`), Maud's `@let PAT =`, and an
 /// arm's pattern, `PAT = future =>` (`select!`).
 pub fn dsl_bound(toks: &[Token], open: usize, close: usize, known: &HashSet<String>) -> HashSet<String> {
-    let body: Vec<&Token> = toks[open + 1..close].iter().filter(|t| !t.is_comment()).collect();
+    let body: Vec<&Token> = toks[(open + 1)..close].iter().filter(|t| !t.is_comment()).collect();
     let mut out = HashSet::new();
     let mut k = 0;
     while k < body.len() {
@@ -373,7 +373,7 @@ pub fn dsl_bound(toks: &[Token], open: usize, close: usize, known: &HashSet<Stri
         }
         // `PAT = fut =>`: a top-level `=` with a `=>` after it before the arm ends.
         if t.kind == Tk::Eq {
-            let ends_arm = body[k + 1..].iter().take_while(|u| u.kind != Tk::Comma).any(|u| u.kind == Tk::FatArrow);
+            let ends_arm = body[(k + 1)..].iter().take_while(|u| u.kind != Tk::Comma).any(|u| u.kind == Tk::FatArrow);
             if ends_arm {
                 let mut j = k;
                 let mut pat = Vec::new();

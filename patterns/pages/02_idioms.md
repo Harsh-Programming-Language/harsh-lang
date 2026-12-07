@@ -61,7 +61,7 @@ fn main$:
     println! "{}" (greet "Harsh")
     // Built piece by piece, where the pieces come from a loop.
     let mut line = String.new$
-    for part in ["a", "b", "c"]:
+    for part in [ "a", "b", "c" ]:
         line <- push_str part
     println! "{line}"
 ```
@@ -277,16 +277,17 @@ is dynamic.
 use std.fmt.Display
 
 fn main$:
-    for big in [true, false]:
+    for big in [ true, false ]:
         // Declared, not initialised: only the branch taken gives one a value.
         let number: i32
         let text: String
-        let shown: &dyn Display = if big:
-            number = 42
-            &number
-        else:
-            text = String.from "forty-two"
-            &text
+        let shown: &dyn Display =
+            if big:
+                number = 42
+                &number
+            else:
+                text = String.from "forty-two"
+                &text
         println! "{shown}"
 ```
 
@@ -339,10 +340,11 @@ impl ParseError
 
 // For C, only the codes cross.
 pub extern "C" fn parse_status (input: i32) -> i32:
-    let err = match input\
-        0 => ParseError.Empty
-        1 => ParseError.BadChar '?'
-        _ => ParseError.TooLong 99
+    let err =
+        match input\
+            0 => ParseError.Empty
+            1 => ParseError.BadChar '?'
+            _ => ParseError.TooLong 99
     err <- code$
 
 fn main$:

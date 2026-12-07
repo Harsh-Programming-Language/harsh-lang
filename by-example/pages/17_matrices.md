@@ -109,7 +109,7 @@ hrs_std = "0.1"
 ```
 
 ```rust harsh
-use hrs_std.(UniformScaling, I)
+use hrs_std.( UniformScaling, I )
 
 fn main$:
     let a = m~ [1 2; 3 4]
@@ -226,10 +226,11 @@ fn main$:
     let x = a <- solve (&b)
     println! "x = {:.1} {:.1}" x[0] x[1]
     // Not sure: the caller decides what a failure means.
-    for m in [&a, &flat]:
+    for m in [ &a, &flat ]:
         match m <- try_solve (&b)\
             Ok x => println! "solved: {:.1} {:.1}" x[0] x[1]
-            Err LinAlgError.Singular => println! "no single solution: the matrix is singular"
+            Err LinAlgError.Singular =>
+                println! "no single solution: the matrix is singular"
             Err e => println! "{e}"
     let short = v~ [1.0, 2.0, 3.0]
     if let Err e = a <- try_solve (&short):
@@ -256,7 +257,7 @@ use hrs_std.Matrix
 
 fn main$:
     // Hours studied, and the score each student got.
-    let hours = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let hours = [ 1.0, 2.0, 3.0, 4.0, 5.0, 6.0 ]
     let score = v~ [52.0, 55.0, 61.0, 64.0, 70.0, 73.0]
 
     // The design matrix, one row per student: a 1 for the intercept,
@@ -273,30 +274,9 @@ fn main$:
 ```
 
 ```text
-warning[unused_parens]: unnecessary parentheses around closure body
-  --> /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:10:38
-   |
-10 |     let x = Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
-   |                                      ^
-12 |     // Julia's `β = X \ y`: for a tall matrix, the least-squares fit.
-   |         ^
-   = note: in the expansion of `hrs_std.g~` called at /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:12:56
-12 |     // Julia's `β = X \ y`: for a tall matrix, the least-squares fit.
-   = note: `#[warn(unused_parens)]` (part of `#[warn(unused)]`) on by default
-   = help: remove these parentheses (hrs 10:38)
-
-warning[unused_parens]: unnecessary parentheses around closure body
-  --> /tmp/harsh-by-example/projects/17_matrices/regression/src/main.hrs:10:37
-   |
-10 |     let x = Matrix.from_rows (list~ (vec! 1.0 h) for h in hours)
-   |                                     ^
-   |                                                ^
-   = help: remove these parentheses (hrs 10:37)
-
 score = 47.20 + 4.37 × hours
 residual 1.76
 7 hours: 77.8
-hrs: 0 error(s), 2 warning(s)
 ```
 
 With more rows than columns, `solve` returns the least-squares fit, as Julia's

@@ -1,7 +1,7 @@
 """The kernel's own half, testable without Jupyter or evcxr: a cell of Harsh
 becomes the Rust evcxr will see, and an error points at the cell's line."""
 
-import os, sys, tempfile, unittest
+import os, shutil, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 os.environ.setdefault("PATH", "")
 from harsh_kernel.kernel import HarshKernel
@@ -100,7 +100,13 @@ class StandardDistribution(unittest.TestCase):
     def test_an_hrs_without_dist_says_what_to_do(self):
         k = self.kernel()
         rust, _, _ = k._transpile("let v = v~ [1, 3, 4]\nv")
-        k._hrs = "/bin/false"
+        # Any `hrs` that fails `dist`: the system's `false`, wherever it is
+        # (1.0.0-rc.3, ChatGPT's review of rc.2: `/bin/false` is not on
+        # every system).
+        false = shutil.which("false")
+        if false is None:
+            self.skipTest("no `false` on PATH")
+        k._hrs = false
         with self.assertRaises(RuntimeError) as e:
             k._std_dep(rust)
         self.assertIn("hrs 0.1.34 or later", str(e.exception))

@@ -25,5 +25,5 @@ fn main$:
           <- copied$
           <- unwrap_or 0
     // tuple index and float keep their dot
-    let t = (1, 2.5)
+    let t = ( 1, 2.5 )
     println! "{a} {b} {c} {d} {e} {} {} {}" (p <- norm$) (t.0) (t.1)

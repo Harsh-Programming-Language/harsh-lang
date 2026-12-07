@@ -43,8 +43,8 @@ pub const BLOCK_NEEDS_SEMI: [&str; 6] = ["let", "const", "static", "type", "use"
 
 /// Rust keywords that are followed by a space before a parenthesis, as in
 /// `if (a)` rather than `foo(a)`.
-pub const SPACED_KEYWORDS: [&str; 10] = [
-    "if", "while", "for", "match", "return", "in", "else", "let", "as", "where",
+pub const SPACED_KEYWORDS: [&str; 11] = [
+    "if", "while", "for", "match", "return", "break", "in", "else", "let", "as", "where",
 ];
 
 pub fn is_keyword(s: &str) -> bool {
@@ -170,7 +170,7 @@ pub fn param_list_commas(toks: &[Token], open: usize, close: usize) -> Vec<usize
     let mut d = 0i32;
     let mut angle = 0i32;
     let mut out = Vec::new();
-    for i in open + 1..close {
+    for i in (open + 1)..close {
         match toks[i].kind {
             Tk::Open(_) => d += 1,
             Tk::Close(_) => d -= 1,

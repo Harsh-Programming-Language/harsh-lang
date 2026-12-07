@@ -40,7 +40,7 @@ impl<T: std.fmt.Debug> Generic<T>
         format! "{:?}" (self <- inner)
 
 // Type alias, const, static
-type Pair = (i32, i32)
+type Pair = ( i32, i32 )
 const LIMIT: i32 = 10
 static NAME: &str = "harsh"
 
@@ -51,8 +51,8 @@ fn main$:
     let o = OneLine\ a = 3, b = 4
     let b = Braced\ a = 5, b = 6
     let g = Generic\ inner = vec! 1
-    let p: Pair = (8, 9)
-    let es = [E.Unit, (E.Tup 1 2), (E.Rec\ a = 3, b = 4)]
+    let p: Pair = ( 8, 9 )
+    let es = [ E.Unit, (E.Tup 1 2), (E.Rec\ a = 3, b = 4) ]
     for e in &es: print! "{} " (e <- describe$)
     println! ""
     println!

@@ -47,7 +47,7 @@ enum List
     Cons i32 (Box<List>)
     Nil
 
-use List.(Cons, Nil)
+use List.( Cons, Nil )
 
 fn main$:
     let list =
@@ -148,7 +148,7 @@ enum List
     Cons i32 (Rc<List>)
     Nil
 
-use List.(Cons, Nil)
+use List.( Cons, Nil )
 use std.rc.Rc
 
 fn main$:
@@ -214,7 +214,7 @@ enum List
     Cons (Rc<RefCell<i32>>) (Rc<List>)
     Nil
 
-use List.(Cons, Nil)
+use List.( Cons, Nil )
 
 fn main$:
     let value = Rc.new (RefCell.new 5)
@@ -249,7 +249,7 @@ fn main$:
 ```
 
 ```text
-thread 'main' (19144) panicked at refcell_panic.hrs:7:
+thread 'main' (10959) panicked at refcell_panic.hrs:7:
 RefCell already borrowed
 ```
 
@@ -261,7 +261,7 @@ Two `borrow_mut$` guards alive at once is exactly what the compiler forbids for 
 
 ```rust harsh
 use std.cell.RefCell
-use std.rc.(Rc, Weak)
+use std.rc.( Rc, Weak )
 
 #[derive Debug]
 struct Node
@@ -274,8 +274,7 @@ fn main$:
         Rc.new (Node\
                     value = 3
                     parent = RefCell.new (Weak.new$)
-                    children = RefCell.new (vec!$)
-               )
+                    children = RefCell.new (vec!$))
     println!
         "leaf strong = {}, weak = {}"
         (Rc.strong_count (&leaf))
@@ -286,8 +285,7 @@ fn main$:
             Rc.new (Node\
                         value = 5
                         parent = RefCell.new (Weak.new$)
-                        children = RefCell.new (vec! (Rc.clone (&leaf)))
-                   )
+                        children = RefCell.new (vec! (Rc.clone (&leaf))))
         *leaf <- parent <- borrow_mut$ = Rc.downgrade (&branch)
         println!
             "branch strong = {}, weak = {}"

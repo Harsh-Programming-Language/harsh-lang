@@ -8,14 +8,14 @@ enum Format
         width: usize
 
 struct Report
-    counts: Vec<(String, usize)>
+    counts: Vec<( String, usize )>
     format: Format
 
 impl Report
-    fn new (counts: Vec<(String, usize)>) (format: Format) -> Self:
+    fn new (counts: Vec<( String, usize )>) (format: Format) -> Self:
         Report\ counts, format
 
-    fn top (&self) (n: usize) -> Vec<(String, usize)>:
+    fn top (&self) (n: usize) -> Vec<( String, usize )>:
         self <- counts
              <- iter$
              <- take n
@@ -33,7 +33,7 @@ impl Report
 
     fn render (&self) (n: usize) -> String:
         let mut out = Vec.<String>.new$
-        for (i, (w, c)) in self <- top n
+        for ( i, ( w, c ) ) in self <- top n
             <- iter$
             <- enumerate$:
             out <- push (self <- render_line i w (*c))
@@ -52,14 +52,14 @@ fn count (words: &[String]) -> HashMap<String, usize>:
         *m <- entry (w <- clone$) <- or_insert 0 += 1
     m
 
-fn sorted counts: HashMap<String, usize> -> Vec<(String, usize)>:
-    let mut v: Vec<(String, usize)> = counts <- into_iter$ <- collect$
+fn sorted counts: HashMap<String, usize> -> Vec<( String, usize )>:
+    let mut v: Vec<( String, usize )> = counts <- into_iter$ <- collect$
     v <- sort_by
              |a, b|:
                  b.1 <- cmp (&a.1) <- then_with (|| a.0 <- cmp (&b.0))
     v
 
-fn pipeline text: &str -> Vec<(String, usize)>:
+fn pipeline text: &str -> Vec<( String, usize )>:
     text |> tokenize |> (|w: Vec<String>| count (&w)) |> sorted
 
 fn main$:

@@ -9,8 +9,8 @@ original's examples link to the `snappy` library; these use the C standard
 library, which every program is linked with already.
 
 ```rust harsh
-use std.ffi.( CStr, CString)
-use std.os.raw.( c_char, c_int)
+use std.ffi.( CStr, CString )
+use std.os.raw.( c_char, c_int )
 
 // Declarations of C functions: their bodies are in the C library.
 extern "C"
@@ -50,11 +50,11 @@ extern "C"
 
 // Written in Harsh, called by C.
 extern "C" fn by_value (a: *const c_void) (b: *const c_void) -> c_int:
-    let (x, y) = unsafe: (*(a as *const i32), *(b as *const i32))
+    let ( x, y ) = unsafe: ( *(a as *const i32), *(b as *const i32) )
     (x > y) as c_int - (x < y) as c_int
 
 fn main$:
-    let mut xs = [5, 3, 9, 1, 7]
+    let mut xs = [ 5, 3, 9, 1, 7 ]
     unsafe:
         qsort
             (xs <- as_mut_ptr$ as *mut c_void)

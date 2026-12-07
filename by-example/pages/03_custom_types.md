@@ -88,12 +88,10 @@ fn describe (e: Event) -> String:
 
 fn main$:
     let events =
-        [
-            Event.PageLoad,
-            Event.Click 20 80,
-            Event.KeyPress 'q',
-            Event.Paste\ text = String.from "hi", at = 3,
-        ]
+        [ Event.PageLoad,
+          Event.Click 20 80,
+          Event.KeyPress 'q',
+          (Event.Paste\ text = String.from "hi", at = 3), ]
     for e in events:
         println! "{}" (describe e)
 ```

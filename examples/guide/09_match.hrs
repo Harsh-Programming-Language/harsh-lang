@@ -47,11 +47,11 @@ fn nested (a: Option<i32>) (b: Option<i32>) -> i32:
                 None => x
         None => 0
 
-fn tuple_pat (p: (i32, i32)) -> i32:
+fn tuple_pat (p: ( i32, i32 )) -> i32:
     match p\
-        (0, y) => y
-        (x, 0) => x
-        (x, y) => x * y
+        ( 0, y ) => y
+        ( x, 0 ) => x
+        ( x, y ) => x * y
 
 fn ranges (n: u8) -> &'static str:
     match n\
@@ -80,6 +80,6 @@ fn main$:
         (guards 4)
         (as_value 1)
         (nested (Some 2) (Some 3))
-        (tuple_pat (0, 7))
+        (tuple_pat ( 0, 7 ))
         (ranges 65)
         (binding 3)

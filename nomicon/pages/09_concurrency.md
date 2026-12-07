@@ -15,18 +15,16 @@ condition* — a result depending on timing — is only a bug, and safe Rust
 allows it. Atomics and locks are how threads share memory without a data race.
 
 ```rust harsh
-use std.sync.atomic.( AtomicUsize, Ordering)
+use std.sync.atomic.( AtomicUsize, Ordering )
 use std.thread
 
 fn main$:
     let counter = AtomicUsize.new 0
     thread.scope (|s|:
-        for _ in 0..4:
-            let _ = s <- spawn (||:
-                for _ in 0..1000:
-                    let _ = counter <- fetch_add 1 Ordering.Relaxed
-            )
-    )
+                      for _ in 0..4:
+                          let _ = s <- spawn (||:
+                                                  for _ in 0..1000:
+                                                      let _ = counter <- fetch_add 1 Ordering.Relaxed))
     // Four threads, no data race: always 4000.
     println! "{}" (counter <- load Ordering.Relaxed)
 ```
@@ -53,18 +51,16 @@ use std.thread
 // A raw pointer is neither Send nor Sync: the wrapper promises it is safe to
 // send, because the data outlives the thread and nothing else touches it.
 struct Pointer (*mut i32)
-unsafe impl Send for Pointer
+unsafe impl Send for Pointer\ ()
 
 fn main$:
     let mut value = 41
     let p = Pointer (&mut value as *mut i32)
     thread.scope (|s|:
-        let _ = s <- spawn (move ||:
-            let p = p
-            unsafe:
-                *p.0 += 1
-        )
-    )
+                      let _ = s <- spawn (move ||:
+                                                   let p = p
+                                                   unsafe:
+                                                       *p.0 += 1))
     println! "{value}"
 ```
 
@@ -84,7 +80,7 @@ written before the store visible after the load; `SeqCst` adds a single total
 order. Most synchronisation is a Release/Acquire pair.
 
 ```rust harsh
-use std.sync.atomic.( AtomicBool, AtomicU64, Ordering)
+use std.sync.atomic.( AtomicBool, AtomicU64, Ordering )
 use std.thread
 
 static DATA: AtomicU64 = AtomicU64.new 0
@@ -92,18 +88,17 @@ static READY: AtomicBool = AtomicBool.new false
 
 fn main$:
     thread.scope (|s|:
-        let _ = s <- spawn (||:
-            DATA <- store 42 Ordering.Relaxed
-            // Release: everything before this store is visible to the
-            // thread whose Acquire load sees it.
-            READY <- store true Ordering.Release
-        )
-        let _ = s <- spawn (||:
-            while !READY <- load Ordering.Acquire:
-                std.hint.spin_loop$
-            println! "data = {}" (DATA <- load Ordering.Relaxed)
-        )
-    )
+                      let _ = s <- spawn (||:
+                                              DATA <- store 42 Ordering.Relaxed
+                                              // Release: everything before this store is visible to the
+                                              // thread whose Acquire load sees it.
+                                              READY <- store true Ordering.Release)
+                      let _ = s <- spawn (||:
+                                              while !READY <- load Ordering.Acquire:
+                                                  std.hint.spin_loop$
+                                              println!
+                                                  "data = {}"
+                                                  (DATA <- load Ordering.Relaxed)))
 ```
 
 ```text

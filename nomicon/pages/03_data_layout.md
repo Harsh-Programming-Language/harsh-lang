@@ -61,7 +61,7 @@ so those pointers are twice as wide. *Zero-sized* types take no space at all;
 use std.mem
 
 struct Nothing
-enum Void
+enum Void\ ()
 
 trait Shape
     fn area (&self) -> f64

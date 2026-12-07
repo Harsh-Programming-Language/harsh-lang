@@ -299,12 +299,12 @@ fn prune_use(line: &str, defined: &HashSet<String>, kept: &HashSet<String>) -> S
         return if gone(&last) { String::new() } else { line.to_string() };
     };
     let Some(close) = line.rfind('}') else { return line.to_string() };
-    let names: Vec<&str> = line[open + 1..close].split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+    let names: Vec<&str> = line[(open + 1)..close].split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
     let left: Vec<&str> = names.into_iter().filter(|n| !gone(n.split_whitespace().next().unwrap_or(n))).collect();
     if left.is_empty() {
         return String::new();
     }
-    format!("{}{}{}", &line[..open + 1], left.join(", "), &line[close..])
+    format!("{}{}{}", &line[..(open + 1)], left.join(", "), &line[close..])
 }
 
 #[cfg(test)]

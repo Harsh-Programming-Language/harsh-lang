@@ -1,6 +1,7 @@
 fn double (v: Vec<i32>) -> Vec<i32>:
-    v <- iter$ <- map (|n|:
-                           n * 2)
+    v <- iter$
+      <- map (|n|:
+                  n * 2)
       <- collect$
 
 fn inline (v: Vec<i32>) -> Vec<i32>:

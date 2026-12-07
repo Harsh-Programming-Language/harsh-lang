@@ -22,9 +22,9 @@ Every rule below is already stated in the guide; `fmt` is their implementation. 
 2. **Block bodies** indent one unit past **the physical line holding the construct that opened them** — `let guess = match n:` indents from `let`, `let sign =` / `if n > 0:` from the `if` line, `fn f (a: T)` / `[where …]:` from the `fn` line, a `=>` arm from itself. (`FMT.md` first said "the opener's own column when mid-line"; the Book indents from the line, everywhere.) One exception, decided for the editor and kept: a block opened inside a group on the same line as its `(` — the compact `<- map (|x|:` — indents from the construct after the `(`.
 3. **Break after `=`** (step 4, done): `let row =` on its own line when what follows on the `=` line is a group left open past the line (`let row = [` → `let row =` / `[`; `let u = compute (1 + 1) (`; `let leaf = Rc.new (Node {`), or a chain that begins on the `=` line and continues for two or more links. A receiver with a single continuation link stays with its `=` (`let f = File.open "x"` / `<- expect …`), as the Book writes it four times. A block after `=` (`let guess = match n:`) is not broken: the Book keeps it. The moved part carries the rest of its logical line with it, so what is inside braces keeps its shape.
 4. **Chains** (decided by the author from the corpus, with the widths measured): **a chain is a run of arrows each applied to the result of the one before** — `self <- width > other <- width` is two chains of one link, on two operands, and is left alone. **Three or more links: vertical**, every link after the first on its own line, whatever the length. **One or two links: one line**, unless the code of that line would pass **72 columns** (measured without a trailing comment; 80 is the terminal, 72 leaves room for an indent or a short note, and the author's `thread.spawn (…)` / `<- join$` / `<- unwrap$` at 79 stays vertical as he wanted); then every link stands alone. A chain that is the value of a `=` is measured on the line after the `=` first: `let statuses: Vec<Status> = (0u32..3) <- map Status.Value <- collect$` (74) becomes `let statuses: Vec<Status> =` / `(0u32..3) <- map … <- collect$` (49, horizontal); too long even there, it goes vertical under the receiver. A paren block's header counts its tail's links (`v <- iter$ <- map (` … `) <- collect$` is three). Joining never crosses a comment or a group that spans lines. **The receiver decides the vertical shape** (the author's algorithm, 2026-09-09; `LINK_ALIGN = 12`): links two-to-last go on their own lines; the first link stays on the receiver's line when its arrow sits within 12 columns of that line's start, and the links align under it; past that the receiver stands alone and every link, the first included, hangs one unit in. `receiver <- very_long_method_name` / `<- …` aligned; `very_long_receiver_name` / `<- very_long_method_name` / `<- …` hanging. What alignment costs is the arrow column, so the receiver's width is the whole test — his words: "it's the receiver length that decides everything". After a paren block's `)` the chain resumes at that column. Pinned in `tests/fmt.rs::the_receiver_decides`; six corpus files moved. **Recursive** (2026-09-10): a chain inside an argument is judged by the same count from its own receiver (`map (|x| x <- a$` / `<- b$` aligned under the inner arrow), and a paren block's tail continues its header's chain -- `)` / `<- fallback` / `<- with_state` go vertical when the whole is three links. Pinned in `chains_recurse_and_tails_continue`.
-4b. **A paren block's closure prototype on its own line** (step 4): `<- map (|x|:` with the body beneath and the `)` on its own line becomes `<- map (` / `|x|:` / body / `)`. The compact form whose `)` ends the body's last line is kept.
-5. **Bracket groups.** Anchor = the callee path before the bracket (over the complete groups of earlier arguments: `compute (1 + 1) (` anchors on `compute`; `m! [` on `m`; `$(` on `$`), else the bracket itself; `[where` always anchors on its `[`. Contents one unit past the anchor; a closer first on its line under the anchor. The compact form (construct on the `(` line, one-line body, closer ending the line) is kept.
-6. **Closers** as in 5.
+4b. *(Superseded in 0.11.0: isolation parens are not call syntax, and a `(` never ends a line after its callee -- see "0.11.0" below.)* ~~A paren block's closure prototype on its own line.~~
+5. **Bracket groups.** Anchor = the callee path before the bracket (over the complete groups of earlier arguments: `compute (1 + 1) (` anchors on `compute`; `m! [` on `m`; `$(` on `$`), else the bracket itself; `[where` always anchors on its `[`. *(0.11.0: a closer no longer takes a line of its own -- it ends the last item's or the body's line; a tuple's or an array's opener goes with its first item. See "0.11.0" below.)*
+6. **Closers** as in 5: joined to the line they end, `), ]` -- except after a line comment.
 7. **Continuations** otherwise sit one unit past the statement's first line, and keep their relative nesting: a line the author indented past the previous continuation goes one unit past it (`where` / its bounds; multi-argument calls).
 8. **Braces are Rust's**, and a macro's brace body is the macro's: it is set aside before formatting and put back where its call now stands, its text unchanged; the formatter may move the call, and the body's lines move with the call's line by as many columns, never what is inside them. (Until 0.8.1 a file whose layout added or removed a line kept its layout as written, its holes only formatted: a file of `rsx!` views never took the layout.)
 9. **Trailing whitespace** removed; one newline at end of file.
@@ -86,7 +86,8 @@ what asks for judgment, it does cautiously or leaves to the author.
   is the author's.
 - **Calls** go vertical when the line passes `CHAIN_WIDTH` *and* an argument
   is `LONG_ARG` (20) columns or wider -- long arguments, not many; a string
-  does not count (it is a template). A call after `=>`, `=` or a block's `:`
+  counts only when it is `CHAIN_WIDTH / 2` or wider (0.11.0: a sentence, not
+  a template of `{}`). A call after `=>`, `=` or a block's `:`
   first moves to a fresh line one unit in, and its arguments go beneath only
   if it is still too long; a call anywhere else not at its line's start
   (inside another group, after an operator) is left as written -- the
@@ -95,8 +96,8 @@ what asks for judgment, it does cautiously or leaves to the author.
   block holding a single expression equals the arm written bare (`p => { e }`
   and `p => e,`), since an arm body moved beneath its `=>` is written as a
   block.
-- **An inline `if c: a else: b` is the author's line** (0.8.1): nothing in it
-  is broken. A value moved after its `:` would leave `else:` behind it, which
+- *(0.11.0: superseded by rule 4 below.)* **An inline `if c: a else: b` was
+  the author's line** (0.8.1): nothing in it was broken. A value moved after its `:` would leave `else:` behind it, which
   is not Harsh, and a chain broken at its `<-` would put the condition and the
   two values on one column. Too long, it is the author's to write as a block
   `if`, each value beneath its branch.
@@ -105,7 +106,9 @@ what asks for judgment, it does cautiously or leaves to the author.
   item of a literal going vertical is left for the item's own line, and a
   call's arguments listed inside a block that moved take the block's new
   column.
-- **A literal passed as an argument** (the user's ruling, 2026-10-13, 0.8.4):
+- **A literal passed as an argument** (the user's ruling, 2026-10-13, 0.8.4;
+  *0.11.0: the `)` now ends the last field's line, `title = .. "Review")`,
+  and the `(` goes down only when that gains two units or more*):
   with its fields beneath, they stand one unit past the literal's name and
   its `)` under its `(` -- far to the right, but clear:
 
@@ -144,6 +147,41 @@ what asks for judgment, it does cautiously or leaves to the author.
   before, so a second run changes nothing. A layout one pass sets -- a
   closure's body under its `(` -- can make a line the pass measured short a
   long one; the next pass sees it.
+
+## 0.11.0 -- built (2026-11-29 and 30, CarLab's issues and the recursion check)
+
+Every rule applies wherever its construct stands -- at a statement's
+start, after `=`, `=>`, `return` or `break`, inside a group, nested in
+another -- and the formatter was checked on ten programs nesting every shape
+(the recursion check).
+
+- **`else` under its `if`.** `hrs check` and `hrs build` refuse an `else`
+  anywhere else; `hrs fmt` moves it (it reads the old placement through
+  `layout::with_legacy`). A block value after `=` or `=>` starts its own
+  line, one unit in; after `return` or `break` it stays on their line (the
+  ruling of 2026-12-01, below).
+- **Rule 4: an inline `if` too long** goes on two lines, `if c: a` /
+  `else: b`, the `else` under the `if`; an `if` value goes on its own line
+  first; when the two lines are still too long, the block form.
+- **Isolation parens belong to their argument.** A `(` never ends a line
+  after its callee; a long argument sends its `(` down with it, one unit
+  past the callee (only when that gains two units or more). A multi-line
+  argument's `)` ends its last line; a block inside a group has its body one
+  unit past its own header (`|x|`, `move ||`).
+- **Tuples, arrays, `use` groups** with a space inside; a long one one item
+  per line, opener with the first, closer ending the last; a `use` group
+  folds under its path's first dot.
+- **Too long, wherever it stands:** a one-line tuple or array in value
+  position goes one item per line; an isolated literal goes one field per
+  line past its name; an arm's value goes to a fresh line one unit in; a
+  long call puts every argument beneath it, one unit in, the first too.
+- **A literal inside an array or a tuple is isolated.** Unisolated, it is a
+  syntax error for every tool; `hrs fmt` reports it and leaves the file.
+- **`hrs fmt --diff`** shows the changes, line by line; `hrs fmt` never
+  stops to ask. A file with an error is reported, counted, and makes
+  `hrs fmt` exit 1.
+- Rule 0 compares the Rust modulo two more equivalences: an arm written bare
+  or as a one-expression block (as before), and a comma before `}` or `]`.
 
 ## Arguments beneath the callee -- built (2026-09-10)
 
@@ -209,3 +247,43 @@ tips$ <- iter$                                 rather than
 
 The one-line form stays accepted; the formatter writes the vertical one. In
 the author's words: "put in evidence the method call nested in the closure."
+
+## 0.11.0 -- built (2026-12-01)
+
+- **The value stays on the `return` or `break` line.** A chain's arrows go
+  under its first arrow (`receiver_is_long` measures from the value, as after
+  `=`), one unit past a long receiver (`kw_value_start`); a literal's fields
+  one unit past its name; a block value's body relative to its own header
+  (`opener_token`); an inline `if`'s `else` on the next line under its `if`,
+  wherever the `if` stands. A bare `return` or `break` with a deeper line after
+  it is a syntax error (`layout::check_continuations`), which `hrs fmt` reports
+  and leaves.
+- **Parentheses only group** (`juxt::whole_group`): the formatter reads the
+  arguments the transpiler reads, so `g (a)..(b)` is one argument here too.
+- **An operator spaced on one side only** (`x+ 1`, `a& b`) is refused since
+  the rulings of 2026-12-03, so `hrs fmt` leaves such a file as written, as it
+  does any file `hrs` refuses; respacing it would choose a meaning when a call
+  is beside it (`f x+ 1`). `amp_layout`'s spacing of `a& b` now acts only on
+  code that transpiles. An operator section, `||+ 1||`, is kept as written.
+- Rule 0 holds as before; the corpus's formatted files did not change.
+
+## 0.12.0 -- built (2026-12-02)
+
+- **`hrs fmt` only formats** (the user's ruling): whitespace and layout,
+  never a token added or removed. `ctor_bare` (`Some (&1)` to `Some &1`) and
+  `empty_item_bodies` (a bare `impl` header given `\ ()`) are retired; the
+  pipeline is `amp_layout(bracket_spaces(join_closers(..)))`. Collapsing
+  `((x))` to `(x)` would be allowed and is not built.
+- **The spaces beside `&` carry meaning** since 0.12.0 (`a &b` passes a
+  reference): `amp_layout` tightens a reference after a non-operand,
+  `= & x` to `= &x`, and spaces only a bit-and already tight before it,
+  `a& b` to `a & b`; `a &b` is left as written.
+- **Never respaced into a refused form**: operators keep the spacing they
+  were written with, so `0..n-1` stays tight -- spaced, it would contradict
+  precedence -- and a tight `<-` stays tight.
+- **An operator spaced on one side only** (`x+ 1`, `a& b`) is refused since
+  the rulings of 2026-12-03, so `hrs fmt` leaves such a file as written, as it
+  does any file `hrs` refuses; respacing it would choose a meaning when a call
+  is beside it (`f x+ 1`). `amp_layout`'s spacing of `a& b` now acts only on
+  code that transpiles. An operator section, `||+ 1||`, is kept as written.
+- Rule 0 holds as before; the corpus's formatted files did not change.
